@@ -36,18 +36,22 @@ from jetank.control.scene_recording import SceneRecorder
 from jetank.control.status import StatusReporter
 from jetank.control.teaching import GraspTeacher
 from jetank.control.teleop import TeleopSession
+from jetank.drivers.frame_grabber import FrameGrabber
 from jetank.drivers.grasp_directory import GraspDirectory
 from jetank.drivers.scene_directory import SceneDirectory
 from jetank.drivers.system_clock import SystemClock
 from jetank.drivers.system_host import SystemHostInfo
-from jetank.errors import HardwareError
+from jetank.errors import HardwareError, JetankError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from jetank.config.settings import JetankSettings
+    from jetank.domain.models import Frame
     from jetank.interfaces.camera import Camera
+    from jetank.interfaces.clock import Clock
     from jetank.interfaces.display import Display
+    from jetank.interfaces.frame_source import FrameSource
     from jetank.interfaces.power import PowerMonitor
 
 logger = logging.getLogger(__name__)
@@ -74,11 +78,13 @@ def cmd_teleop(settings: JetankSettings) -> int:
         display = open_optional_display(settings)
         if display is not None:
             stack.callback(close_display_quietly, display)
-        video = _open_optional_video(settings, clock, stack)
+        frames = _open_optional_frames(settings, clock, stack)
+        video = None if frames is None else _video(settings, frames, stack)
         servos = _open_optional_servos(settings, stack)
         gripper, arm = (None, None) if servos is None else servos
-        teacher = None if arm is None else _teacher(settings, arm, gripper, video)
-        scenes = None if video is None else _scene_recorder(settings, arm, video, clock)
+        snapshot = None if frames is None else _fresh_frame(frames, clock, settings)
+        teacher = None if arm is None else _teacher(settings, arm, gripper, snapshot)
+        scenes = None if snapshot is None else _scene_recorder(settings, arm, snapshot, clock)
         motors = stack.enter_context(contextlib.closing(build_motor_driver(settings.motors)))
         drive = stack.enter_context(DriveController(motors, clock, settings.drive))
         stack.enter_context(raise_on_termination_signals())
@@ -147,22 +153,42 @@ def _open_optional_servos(
     return gripper, arm
 
 
+def _fresh_frame(
+    frames: FrameSource, clock: Clock, settings: JetankSettings
+) -> Callable[[], Frame | None]:
+    """The newest camera frame, or ``None`` if the camera failed or has stalled."""
+    stall_s = settings.camera.stall_timeout_s
+
+    def fresh() -> Frame | None:
+        try:
+            frame = frames.latest()
+        except JetankError:
+            return None
+        if frame is None or clock.monotonic() - frame.timestamp_s > stall_s:
+            return None
+        return frame
+
+    return fresh
+
+
 def _teacher(
     settings: JetankSettings,
     arm: ArmController,
     gripper: GripperController | None,
-    video: VideoStream | None,
+    snapshot: Callable[[], Frame | None] | None,
 ) -> GraspTeacher:
-    """Records poses from the teleop page, with the frame the page's video shows."""
+    """Records poses from the teleop page, with the newest camera frame at video quality."""
+    quality = settings.teleop.video_jpeg_quality
 
-    def snapshot() -> bytes | None:
-        return None if video is None else video.latest_jpeg
+    def jpeg() -> bytes | None:
+        frame = None if snapshot is None else snapshot()
+        return None if frame is None else encode_jpeg(frame, quality)
 
     return GraspTeacher(
         arm,
         gripper,
         GraspDirectory(settings.teach.directory),
-        snapshot,
+        jpeg,
         lambda: datetime.now().astimezone(),
         settings.gripper.holding_margin,
     )
@@ -171,19 +197,19 @@ def _teacher(
 def _scene_recorder(
     settings: JetankSettings,
     arm: ArmController | None,
-    video: VideoStream,
+    snapshot: Callable[[], Frame | None],
     clock: SystemClock,
 ) -> SceneRecorder:
-    """Records scenes from the frame the page's video shows, sharper than the video itself."""
+    """Records scenes from the newest camera frame, sharper than the live video."""
     quality = settings.scenes.jpeg_quality
 
-    def snapshot() -> bytes | None:
-        frame = video.latest_frame
+    def jpeg() -> bytes | None:
+        frame = snapshot()
         return None if frame is None else encode_jpeg(frame, quality)
 
     return SceneRecorder(
         SceneDirectory(settings.scenes.directory),
-        snapshot,
+        jpeg,
         arm,
         now=lambda: datetime.now().astimezone(),
         clock=clock,
@@ -192,10 +218,13 @@ def _scene_recorder(
     )
 
 
-def _open_optional_video(
+def _open_optional_frames(
     settings: JetankSettings, clock: SystemClock, stack: contextlib.ExitStack
-) -> VideoStream | None:
-    """Live video for teleop, or ``None`` (with a warning) if the camera cannot be opened."""
+) -> FrameGrabber | None:
+    """The camera's capture thread, or ``None`` (with a warning) if the camera cannot be opened.
+
+    On exit the thread stops first, then the camera is closed.
+    """
     try:
         camera: Camera = build_camera(settings.camera, clock)
     except HardwareError as exc:
@@ -204,9 +233,21 @@ def _open_optional_video(
     stack.callback(camera.close)
     if settings.camera.backend == "fake":
         logger.warning("teleop uses the FAKE camera: the video shows a test pattern")
+    frames = FrameGrabber(camera, min_period_s=1.0 / settings.camera.fps)
+    stack.callback(frames.close)
+    return frames.start()
+
+
+def _video(
+    settings: JetankSettings, frames: FrameSource, stack: contextlib.ExitStack
+) -> VideoStream:
+    """Live video for the teleop page, from the camera's capture thread."""
     quality = settings.teleop.video_jpeg_quality
     video = VideoStream(
-        camera, settings.teleop.video_fps, lambda frame: encode_jpeg(frame, quality)
+        frames,
+        settings.teleop.video_fps,
+        lambda frame: encode_jpeg(frame, quality),
+        wait_s=settings.camera.stall_timeout_s,
     )
     stack.callback(video.close)
     return video

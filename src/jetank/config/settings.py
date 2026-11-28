@@ -25,6 +25,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 from jetank.config.base import SECTION as _SECTION
 from jetank.config.base import Backend
 from jetank.config.dataset import DatasetConfig
+from jetank.config.perception import PerceptionConfig
 from jetank.config.recording import ScenesConfig, TeachConfig
 from jetank.config.servos import ArmConfig, GripperConfig, ServosConfig
 from jetank.domain.coco import COCO_CLASSES
@@ -193,6 +194,8 @@ class CameraConfig(BaseModel):
         capture_width / capture_height / fps: Sensor mode requested from Argus.
         width / height: Size of the frames delivered to the application.
         flip_method: ``nvvidconv`` flip method (0 = none, 2 = rotate 180°).
+        stall_timeout_s: No new frame for this long means the camera has stalled: readers
+            stop waiting and treat the camera as faulty until frames arrive again.
     """
 
     model_config = _SECTION
@@ -205,6 +208,7 @@ class CameraConfig(BaseModel):
     width: int = Field(default=640, gt=0)
     height: int = Field(default=480, gt=0)
     flip_method: int = Field(default=0, ge=0, le=7)
+    stall_timeout_s: float = Field(default=1.0, gt=0.0, le=10.0)
 
     @model_validator(mode="after")
     def _output_not_larger_than_capture(self) -> CameraConfig:
@@ -312,6 +316,7 @@ class JetankSettings(BaseSettings):
     camera: CameraConfig = CameraConfig()
     detector: DetectorConfig = DetectorConfig()
     tracker: TrackerConfig = TrackerConfig()
+    perception: PerceptionConfig = PerceptionConfig()
     events: EventsConfig = EventsConfig()
     teach: TeachConfig = TeachConfig()
     scenes: ScenesConfig = ScenesConfig()

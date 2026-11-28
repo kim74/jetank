@@ -94,6 +94,7 @@ camera:
   width: 640
   height: 480
   flip_method: 0
+  stall_timeout_s: 1.0     # no new frame this long = camera stalled (fail-safe)
 
 detector:                 # the toy + floor model: scripts/train_detector.sh, then
   backend: tensorrt       #   scripts/export_detector.sh models/toys-seg.pt 640
@@ -114,6 +115,9 @@ tracker:
   match_iou_threshold: 0.3
   confirm_hits: 3         # frames an object must be seen before it counts
   max_age_s: 1.0
+
+perception:
+  max_age_s: 0.5          # older results are stale: no target to act on
 
 events:
   directory: events       # annotated snapshots + JSON records

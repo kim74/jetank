@@ -1,28 +1,34 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
-from jetank.domain.models import TrackSpeeds
+from jetank.domain.models import Frame, TrackSpeeds
+from jetank.domain.perception import PerceptionSnapshot
 from jetank.domain.status import StatusScreen
 from jetank.drivers.fake import (
     FakeCamera,
     FakeClock,
     FakeDisplay,
+    FakeFrameSource,
     FakeHostInfo,
     FakeI2CBus,
     FakeMotorDriver,
+    FakePerceptionFeed,
     FakePowerMonitor,
     FakeServo,
     FakeServoBus,
 )
-from jetank.errors import DriverClosedError, HardwareError, ServoError
+from jetank.errors import CameraError, DriverClosedError, HardwareError, ServoError
 from jetank.interfaces import (
     Camera,
     Clock,
     Display,
+    FrameSource,
     HostInfo,
     I2CBus,
     MotorDriver,
+    PerceptionFeed,
     PowerMonitor,
     SerialPort,
     ServoBus,
@@ -38,6 +44,47 @@ def test_fakes_satisfy_their_interfaces(clock: FakeClock) -> None:
     assert isinstance(FakePowerMonitor(), PowerMonitor)
     assert isinstance(FakeHostInfo(), HostInfo)
     assert isinstance(FakeServoBus(), ServoBus)
+    assert isinstance(FakeFrameSource(), FrameSource)
+    assert isinstance(FakePerceptionFeed(), PerceptionFeed)
+
+
+class TestFakeFrameSource:
+    @staticmethod
+    def frame(timestamp_s: float) -> Frame:
+        return Frame(image=np.zeros((2, 2, 3), dtype=np.uint8), timestamp_s=timestamp_s)
+
+    def test_replays_frames_and_timeouts_then_times_out(self) -> None:
+        first = self.frame(1.0)
+        source = FakeFrameSource([first, None])
+        assert source.latest() is None
+        assert source.next_frame(None, 0.5) is first
+        assert source.next_frame(first, 0.5) is None
+        assert source.latest() is first
+        assert source.next_frame(first, 0.5) is None  # script used up
+        assert source.waits == [(None, 0.5), (first, 0.5), (first, 0.5)]
+
+    def test_a_camera_error_sticks(self) -> None:
+        source = FakeFrameSource([CameraError("loose cable"), self.frame(1.0)])
+        with pytest.raises(CameraError, match="loose cable"):
+            source.next_frame(None, 0.5)
+        with pytest.raises(CameraError, match="loose cable"):
+            source.latest()
+        with pytest.raises(CameraError):
+            source.next_frame(None, 0.5)
+
+    def test_closed_source_refuses_use(self) -> None:
+        source = FakeFrameSource()
+        source.close()
+        with pytest.raises(DriverClosedError):
+            source.next_frame(None, 0.5)
+
+
+def test_fake_perception_feed_returns_what_it_is_given() -> None:
+    feed = FakePerceptionFeed()
+    assert feed.snapshot().stale
+    feed.current = PerceptionSnapshot(taken_s=2.0, frame_s=2.0, analysed_s=2.0, max_age_s=0.5)
+    assert feed.snapshot().usable
+    assert feed.reads == 2
 
 
 class TestFakeClock:

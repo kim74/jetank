@@ -3,12 +3,14 @@ Live camera video for the remote-control page: JPEG frames pushed over a WebSock
 
 Layer: app
 
-One capture loop reads and encodes frames in its own worker thread, so a slow camera never
-blocks the event loop that runs the drive watchdog. The thread is deliberately not the event
-loop's default executor: ``asyncio.run`` waits for that one on shutdown, so a hung camera read
-would delay stopping the motors. It only captures while at least one viewer is
-connected. Every viewer always gets the newest frame: a slow client skips frames instead of
-building up a backlog, so the picture it shows is never old.
+Frames come from the shared :class:`~jetank.interfaces.FrameSource` (the camera's capture
+thread). One loop waits for and encodes frames in its own worker thread, so a slow camera or
+encoder never blocks the event loop that runs the drive watchdog. The thread is deliberately
+not the event loop's default executor: ``asyncio.run`` waits for that one on shutdown. It
+only encodes while at least one viewer is connected. Every viewer always gets the newest
+frame: a slow client skips frames instead of building up a backlog, so the picture it shows is
+never old. A stalled camera just sends nothing new (the page shows the stall); a failed one
+ends the video.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
     from websockets.asyncio.server import ServerConnection
 
     from jetank.domain.models import Frame
-    from jetank.interfaces.camera import Camera
+    from jetank.interfaces.frame_source import FrameSource
 
 logger = logging.getLogger(__name__)
 
@@ -55,44 +57,41 @@ def encode_jpeg(frame: Frame, quality: int) -> bytes:
 
 
 class VideoStream:
-    """Shares one camera between any number of WebSocket viewers.
+    """Shares the camera's frames between any number of WebSocket viewers.
 
     Args:
-        camera: Frame source; owned (and closed) by the caller.
-        fps: Upper limit on frames captured and sent per second.
+        frames: Newest-frame source; owned (and closed) by the caller.
+        fps: Upper limit on frames encoded and sent per second.
         encode: Turns a frame into the bytes sent to viewers (normally JPEG).
+        wait_s: Longest single wait for a new frame; bounds how long a stalled camera keeps
+            the worker thread busy.
     """
 
-    def __init__(self, camera: Camera, fps: float, encode: Callable[[Frame], bytes]) -> None:
+    def __init__(
+        self,
+        frames: FrameSource,
+        fps: float,
+        encode: Callable[[Frame], bytes],
+        wait_s: float = 1.0,
+    ) -> None:
         if fps <= 0:
             raise ValueError("fps must be positive")
-        self._camera = camera
+        if wait_s <= 0:
+            raise ValueError("wait_s must be positive")
+        self._frames = frames
         self._period_s = 1.0 / fps
         self._encode = encode
+        self._wait_s = wait_s
+        self._sent_frame: Frame | None = None
         self._viewers = 0
         self._has_viewers = asyncio.Event()
         # Replaced by a fresh event after each change, so waiting viewers wake exactly once.
         self._changed = asyncio.Event()
         self._latest: bytes | None = None
-        self._latest_frame: Frame | None = None
         self._sequence = 0
         self._failure: str | None = None
         self._stopped = False
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="video")
-
-    @property
-    def latest_jpeg(self) -> bytes | None:
-        """The newest frame sent to viewers, or ``None`` when nobody watches or it failed.
-
-        Frames are only captured while someone watches, so with no viewer an old frame would
-        be stale; it is dropped instead.
-        """
-        return None if self._failure is not None else self._latest
-
-    @property
-    def latest_frame(self) -> Frame | None:
-        """The camera frame behind :attr:`latest_jpeg`, uncompressed; ``None`` like it."""
-        return None if self._failure is not None else self._latest_frame
 
     @property
     def failed(self) -> bool:
@@ -110,10 +109,11 @@ class VideoStream:
             while True:
                 await self._has_viewers.wait()
                 started = loop.time()
-                frame, data = await loop.run_in_executor(self._executor, self._capture)
-                self._latest, self._latest_frame = data, frame
-                self._sequence += 1
-                self._notify()
+                data = await loop.run_in_executor(self._executor, self._capture)
+                if data is not None:
+                    self._latest = data
+                    self._sequence += 1
+                    self._notify()
                 await asyncio.sleep(max(0.0, self._period_s - (loop.time() - started)))
         except JetankError as exc:
             logger.error("video: camera failed, video stopped: %s", exc)
@@ -126,12 +126,16 @@ class VideoStream:
             self._notify()
 
     def close(self) -> None:
-        """Stop the capture thread without waiting for a read in progress. Idempotent."""
+        """Stop the encoder thread without waiting for a wait in progress. Idempotent."""
         self._executor.shutdown(wait=False, cancel_futures=True)
 
-    def _capture(self) -> tuple[Frame, bytes]:
-        frame = self._camera.read()
-        return frame, self._encode(frame)
+    def _capture(self) -> bytes | None:
+        """The newest frame, encoded; ``None`` if none came within ``wait_s``."""
+        frame = self._frames.next_frame(self._sent_frame, self._wait_s)
+        if frame is None:
+            return None
+        self._sent_frame = frame
+        return self._encode(frame)
 
     def _notify(self) -> None:
         changed, self._changed = self._changed, asyncio.Event()
@@ -164,5 +168,4 @@ class VideoStream:
             self._viewers -= 1
             if self._viewers == 0:
                 self._has_viewers.clear()
-                self._latest = None  # capturing stops, so the last frame goes stale
-                self._latest_frame = None
+                self._latest = None  # encoding stops, so the last frame goes stale

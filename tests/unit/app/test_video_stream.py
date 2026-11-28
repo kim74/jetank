@@ -17,6 +17,7 @@ from jetank.control.drive import DriveController
 from jetank.control.teleop import TeleopSession
 from jetank.domain.models import Frame
 from jetank.drivers.fake import FakeCamera, FakeMotorDriver
+from jetank.drivers.frame_grabber import FrameGrabber
 from jetank.drivers.system_clock import SystemClock
 from jetank.errors import CameraError
 
@@ -30,6 +31,22 @@ FPS = 30.0
 def frame_number(frame: Frame) -> bytes:
     """Test encoder: the fake camera writes its frame counter into the red channel."""
     return bytes([int(frame.image[0, 0, 2])])
+
+
+class CountingEncoder:
+    """Test encoder that counts how many frames it was asked to encode."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, frame: Frame) -> bytes:
+        self.calls += 1
+        return frame_number(frame)
+
+
+def grab(camera: FakeCamera) -> FrameGrabber:
+    """The camera's capture thread at the camera's real rate, as teleop wires it."""
+    return FrameGrabber(camera, min_period_s=1.0 / FPS).start()
 
 
 class FailingCamera(FakeCamera):
@@ -46,16 +63,18 @@ class FailingCamera(FakeCamera):
 
 
 class BlockingCamera(FakeCamera):
-    """A camera whose read never returns until released, like a hung pipeline."""
+    """After ``good_frames`` frames, a read never returns until released, like a hung pipeline."""
 
-    def __init__(self) -> None:
+    def __init__(self, good_frames: int = 0) -> None:
         super().__init__(8, 6, SystemClock())
+        self._good_frames = good_frames
         self.reading = threading.Event()
         self.release = threading.Event()
 
     def read(self) -> Frame:
-        self.reading.set()
-        self.release.wait(5)
+        if self.frames_read >= self._good_frames:
+            self.reading.set()
+            self.release.wait(5)
         return super().read()
 
 
@@ -84,8 +103,8 @@ def run_with_video(video: VideoStream | None, body: Callable[[int], Awaitable[No
 
 
 def test_viewer_receives_consecutive_frames() -> None:
-    camera = FakeCamera(8, 6, SystemClock())
-    video = VideoStream(camera, FPS, frame_number)
+    frames = grab(FakeCamera(8, 6, SystemClock()))
+    video = VideoStream(frames, FPS, frame_number)
 
     async def body(port: int) -> None:
         async with connect(f"ws://127.0.0.1:{port}/video") as viewer:
@@ -96,11 +115,13 @@ def test_viewer_receives_consecutive_frames() -> None:
 
     run_with_video(video, body)
     video.close()
+    frames.close()
 
 
-def test_two_viewers_share_one_camera() -> None:
-    camera = FakeCamera(8, 6, SystemClock())
-    video = VideoStream(camera, FPS, frame_number)
+def test_two_viewers_share_one_encoding() -> None:
+    frames = grab(FakeCamera(8, 6, SystemClock()))
+    encoder = CountingEncoder()
+    video = VideoStream(frames, FPS, encoder)
 
     async def body(port: int) -> None:
         url = f"ws://127.0.0.1:{port}/video"
@@ -108,47 +129,78 @@ def test_two_viewers_share_one_camera() -> None:
             for _ in range(3):
                 await asyncio.wait_for(first.recv(), 5)
                 await asyncio.wait_for(second.recv(), 5)
-        # Shared capture: far fewer reads than if each viewer had its own loop.
-        assert camera.frames_read < 6
+        # Shared encoding: far fewer frames encoded than if each viewer had its own loop.
+        assert encoder.calls < 6
 
     run_with_video(video, body)
     video.close()
+    frames.close()
 
 
-def test_camera_is_idle_without_viewers() -> None:
+def test_nothing_is_encoded_without_viewers() -> None:
     camera = FakeCamera(8, 6, SystemClock())
-    video = VideoStream(camera, FPS, frame_number)
+    frames = grab(camera)
+    encoder = CountingEncoder()
+    video = VideoStream(frames, FPS, encoder)
 
     async def body(port: int) -> None:
         await asyncio.sleep(0.2)
-        assert camera.frames_read == 0
+        assert encoder.calls == 0
+        assert camera.frames_read > 0, "the camera is captured even without viewers"
         async with connect(f"ws://127.0.0.1:{port}/video") as viewer:
             await asyncio.wait_for(viewer.recv(), 5)
         await asyncio.sleep(0.1)  # let the loop notice the viewer left
-        reads_after_leaving = camera.frames_read
+        encoded_after_leaving = encoder.calls
         await asyncio.sleep(0.2)
-        assert camera.frames_read <= reads_after_leaving + 1
+        assert encoder.calls <= encoded_after_leaving + 1
 
     run_with_video(video, body)
     video.close()
+    frames.close()
 
 
 def test_frame_rate_is_limited() -> None:
-    camera = FakeCamera(8, 6, SystemClock())
-    video = VideoStream(camera, 10.0, frame_number)
+    frames = grab(FakeCamera(8, 6, SystemClock()))  # 30 fps camera, 10 fps video
+    encoder = CountingEncoder()
+    video = VideoStream(frames, 10.0, encoder)
 
     async def body(port: int) -> None:
         async with connect(f"ws://127.0.0.1:{port}/video") as viewer:
             await asyncio.wait_for(viewer.recv(), 5)
             await asyncio.sleep(0.5)
-        assert camera.frames_read <= 8  # ~6 at 10 fps; an unthrottled loop reads hundreds
+        assert encoder.calls <= 8  # ~6 at 10 fps; following the camera would be ~16
 
     run_with_video(video, body)
     video.close()
+    frames.close()
+
+
+def test_stalled_camera_sends_nothing_new_but_keeps_viewers() -> None:
+    camera = BlockingCamera(good_frames=1)
+    frames = grab(camera)
+    video = VideoStream(frames, FPS, frame_number, wait_s=0.05)
+
+    async def body(port: int) -> None:
+        async with connect(f"ws://127.0.0.1:{port}/video") as viewer:
+            await asyncio.wait_for(viewer.recv(), 5)
+            assert await asyncio.to_thread(camera.reading.wait, 5)
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(viewer.recv(), 0.3)  # several wait_s periods
+            assert not video.failed
+            camera.release.set()  # the camera comes back
+            await asyncio.wait_for(viewer.recv(), 5)
+
+    try:
+        run_with_video(video, body)
+    finally:
+        camera.release.set()
+        video.close()
+        frames.close()
 
 
 def test_camera_failure_closes_viewers_but_driving_continues() -> None:
-    video = VideoStream(FailingCamera(good_frames=2), FPS, frame_number)
+    frames = grab(FailingCamera(good_frames=2))
+    video = VideoStream(frames, FPS, frame_number)
 
     async def body(port: int) -> None:
         async with connect(f"ws://127.0.0.1:{port}/video") as viewer:
@@ -168,13 +220,15 @@ def test_camera_failure_closes_viewers_but_driving_continues() -> None:
 
     run_with_video(video, body)
     video.close()
+    frames.close()
 
 
 def test_unexpected_encoder_error_ends_video_cleanly() -> None:
     def broken_encoder(_frame: Frame) -> bytes:
         raise RuntimeError("cv2.error stand-in")
 
-    video = VideoStream(FakeCamera(8, 6, SystemClock()), FPS, broken_encoder)
+    frames = grab(FakeCamera(8, 6, SystemClock()))
+    video = VideoStream(frames, FPS, broken_encoder)
 
     async def body(port: int) -> None:
         async with connect(f"ws://127.0.0.1:{port}/video") as viewer:
@@ -185,6 +239,7 @@ def test_unexpected_encoder_error_ends_video_cleanly() -> None:
 
     run_with_video(video, body)  # shuts down without re-raising
     video.close()
+    frames.close()
 
 
 def test_no_camera_means_video_404() -> None:
@@ -198,7 +253,8 @@ def test_no_camera_means_video_404() -> None:
 
 def test_shutdown_does_not_wait_for_a_hung_camera_read() -> None:
     camera = BlockingCamera()
-    video = VideoStream(camera, FPS, frame_number)
+    frames = grab(camera)
+    video = VideoStream(frames, FPS, frame_number)
 
     async def body(port: int) -> None:
         async with connect(f"ws://127.0.0.1:{port}/video"):
@@ -209,12 +265,15 @@ def test_shutdown_does_not_wait_for_a_hung_camera_read() -> None:
         assert not camera.release.is_set()
     finally:
         video.close()
+        frames.close()
         camera.release.set()
 
 
-def test_fps_must_be_positive() -> None:
-    with pytest.raises(ValueError, match="fps"):
-        VideoStream(FakeCamera(8, 6, SystemClock()), 0.0, frame_number)
+@pytest.mark.parametrize(("fps", "wait_s", "match"), [(0.0, 1.0, "fps"), (10.0, 0.0, "wait_s")])
+def test_fps_and_wait_must_be_positive(fps: float, wait_s: float, match: str) -> None:
+    frames = FrameGrabber(FakeCamera(8, 6, SystemClock()))
+    with pytest.raises(ValueError, match=match):
+        VideoStream(frames, fps, frame_number, wait_s=wait_s)
 
 
 def test_encode_jpeg_produces_a_jpeg() -> None:
@@ -229,24 +288,3 @@ def test_packaged_page_shows_live_video() -> None:
     assert 'id="video"' in page
     assert "/video" in page
     assert "VIDEO_STALL_MS" in page
-
-
-def test_latest_frame_is_offered_only_while_someone_watches() -> None:
-    camera = FakeCamera(8, 6, SystemClock())
-    video = VideoStream(camera, FPS, frame_number)
-
-    async def body(port: int) -> None:
-        assert video.latest_jpeg is None
-        async with connect(f"ws://127.0.0.1:{port}/video") as viewer:
-            sent = await asyncio.wait_for(viewer.recv(), 5)
-            assert video.latest_jpeg is not None
-            assert video.latest_jpeg >= sent  # the newest frame, possibly newer than received
-            frame = video.latest_frame
-            assert frame is not None
-            assert frame.image.shape == (6, 8, 3)
-        await asyncio.sleep(0.1)  # let the server notice the viewer left
-        assert video.latest_jpeg is None  # capture stopped: an old frame would be stale
-        assert video.latest_frame is None
-
-    run_with_video(video, body)
-    video.close()

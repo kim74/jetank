@@ -72,4 +72,4 @@ def test_teleop_offers_scene_recording_and_the_configured_poses(
     take = SceneMessage(type="scene", action=SceneAction.TAKE, labels=LABELS)
     error = sessions[0].handle("a", take).error
     assert error is not None
-    assert "no camera image" in error  # nobody watches the video, so there is no frame
+    assert "no camera image" in error  # teleop has stopped, so its camera is closed

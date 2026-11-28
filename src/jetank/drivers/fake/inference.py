@@ -61,12 +61,12 @@ class FakeFrameAnalyzer:
 
     Attributes:
         analyses: Results to hand out, in order.
-        fail_with: If set, :meth:`analyze` raises this.
+        fail_with: If set, :meth:`analyze` raises this (any exception, to test fail-safes).
         closed: Whether :meth:`close` was called.
     """
 
     analyses: list[FrameAnalysis] = field(default_factory=list)
-    fail_with: InferenceError | None = None
+    fail_with: Exception | None = None
     closed: bool = False
 
     def analyze(self, frame: Frame) -> FrameAnalysis:

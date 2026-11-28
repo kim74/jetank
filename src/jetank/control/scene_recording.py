@@ -143,7 +143,7 @@ class SceneRecorder:
         """
         jpeg = self._snapshot()
         if jpeg is None:
-            raise CameraError("no camera image (is the live video showing?)")
+            raise CameraError("no camera image: the camera failed, stalled or is closed")
         moment = self._now()
         record = SceneRecord(
             record_id=record_id_for(moment),

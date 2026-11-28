@@ -111,6 +111,18 @@ def test_camera_output_cannot_exceed_capture() -> None:
         CameraConfig(capture_width=640, capture_height=480, width=1280, height=720)
 
 
+@pytest.mark.parametrize("stall_s", [0.0, 11.0])
+def test_camera_stall_timeout_is_bounded(stall_s: float) -> None:
+    with pytest.raises(ValidationError, match="stall_timeout_s"):
+        CameraConfig(stall_timeout_s=stall_s)
+
+
+@pytest.mark.parametrize("max_age_s", [0.0, 6.0])
+def test_perception_max_age_is_bounded(max_age_s: float) -> None:
+    with pytest.raises(ValidationError, match="max_age_s"):
+        JetankSettings.model_validate({"perception": {"max_age_s": max_age_s}})
+
+
 def test_teleop_tick_must_be_well_below_watchdog_timeout() -> None:
     with pytest.raises(ValidationError, match="tick_period_s"):
         JetankSettings(
