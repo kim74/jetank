@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 from jetank.domain.models import DriveCommand
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from jetank.config.approach import ApproachConfig
     from jetank.domain.detection import Track
 
@@ -93,3 +95,22 @@ def judge_stop(track: Track, config: ApproachConfig) -> ApproachOutcome | None:
     if abs(x_offset(track, config)) > config.x_tolerance:
         return ApproachOutcome.OFF_CENTRE
     return ApproachOutcome.REACHED
+
+
+def line_slope(times_s: Sequence[float], values: Sequence[float]) -> float:
+    """Slope of the least-squares line through ``(times_s, values)``, per second.
+
+    Fitting all the readings of a window, rather than comparing its first and last, keeps the
+    detection's frame-to-frame jitter from deciding whether the toy came closer.
+
+    Raises:
+        ValueError: Fewer than two points, a length mismatch, or all at the same time.
+    """
+    if len(times_s) != len(values) or len(times_s) < 2:
+        raise ValueError("need two or more points, as many times as values")
+    mean_t = sum(times_s) / len(times_s)
+    mean_v = sum(values) / len(values)
+    spread = sum((t - mean_t) ** 2 for t in times_s)
+    if spread == 0.0:
+        raise ValueError("all points at the same time")
+    return sum((t - mean_t) * (v - mean_v) for t, v in zip(times_s, values, strict=True)) / spread

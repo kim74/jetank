@@ -31,6 +31,8 @@ class ApproachConfig(BaseModel):
             (~0.02 per cm near the grasp position). The robot stops as soon as the top edge
             reaches ``stop_top - top_tolerance``; it coasts and the camera lags a little.
         cruise_speed: Forward command far from the toy, before the drive limit scales it.
+            The robot is slow (2026-12-06, carpet: ~1.5 cm/s at track power 0.4, near the
+            carpet's dead zone of ~0.2), so overshooting is no concern.
         slow_speed: Forward command for the last part; must still move the robot on carpet.
         slow_from: Top-edge distance from ``stop_top`` at which slowing down starts; the
             speed falls linearly from cruise to slow over it.
@@ -44,12 +46,14 @@ class ApproachConfig(BaseModel):
         lost_timeout_s: Give up if no confirmed toy is seen this long.
         settle_s: After stopping, frames captured earlier than this are ignored.
         time_limit_s: Give up after this long in total (bounds the distance driven).
-        stall_s / stall_move: Stop as stalled if, while driving, the top edge moves down less
-            than ``stall_move`` in ``stall_s`` (the robot is told to drive but does not). 0
-            for ``stall_move`` turns the check off. Far away the top edge moves slowly
-            (see above): at 1.5 m and 8 cm/s it moves ~0.006 in 3 s, so keep it small. The
-            detection's jitter (~0.01) can hide a stall for a few windows; the time limit
-            bounds that.
+        stall_s / stall_move / stall_windows: While driving, the top edge's readings are
+            fitted with a straight line over windows of ``stall_s``; a window in which the
+            line moves down less than ``stall_move`` made no progress, and ``stall_windows``
+            of them in a row stop the robot as stalled (told to drive, but it does not). The
+            fit and the second window keep the detection's jitter (~0.01 per frame) from
+            stopping a slow robot (2026-12-06: a false stall on carpet at ~1.8 cm/s, 60 cm).
+            Far away the top edge moves slowly (see above): ~0.005 in 3 s at 1.5 m and
+            5 cm/s. 0 for ``stall_move`` turns the check off.
     """
 
     model_config = SECTION
@@ -58,17 +62,18 @@ class ApproachConfig(BaseModel):
     x_tolerance: float = Field(default=0.05, gt=0.0, le=0.3)
     stop_top: float = Field(default=0.67, ge=0.2, le=0.95)
     top_tolerance: float = Field(default=0.025, gt=0.0, le=0.2)
-    cruise_speed: float = Field(default=0.8, gt=0.0, le=1.0)
-    slow_speed: float = Field(default=0.6, gt=0.0, le=1.0)
+    cruise_speed: float = Field(default=1.0, gt=0.0, le=1.0)
+    slow_speed: float = Field(default=0.8, gt=0.0, le=1.0)
     slow_from: float = Field(default=0.15, ge=0.0, le=0.8)
     steer_gain: float = Field(default=5.0, ge=0.0, le=10.0)
     max_steer: float = Field(default=0.4, ge=0.0, le=1.0)
     blind_s: float = Field(default=0.3, gt=0.0, le=2.0)
     lost_timeout_s: float = Field(default=1.5, gt=0.0, le=30.0)
     settle_s: float = Field(default=0.3, ge=0.0, le=2.0)
-    time_limit_s: float = Field(default=30.0, gt=0.0, le=300.0)
+    time_limit_s: float = Field(default=60.0, gt=0.0, le=300.0)
     stall_s: float = Field(default=3.0, gt=0.0, le=30.0)
     stall_move: float = Field(default=0.005, ge=0.0, le=0.3)
+    stall_windows: int = Field(default=2, ge=1, le=10)
 
     @model_validator(mode="after")
     def _consistent(self) -> ApproachConfig:

@@ -16,14 +16,15 @@ old picture for long.
 
 Fail-safe: the robot stops on every outcome, including failed perception and a toy not seen
 for ``blind_s``, and :meth:`ApproachToy.cancel` stops it from outside. Without encoders a
-stall shows as the toy's top edge not moving down while driving. There is no obstacle check
+stall shows as the toy's top edge not moving down while driving, judged over whole
+windows of readings so that the detection's jitter does not count. There is no obstacle check
 yet: test in a cleared area.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
 
@@ -34,6 +35,7 @@ from jetank.domain.approach import (
     close_enough,
     drive_toward,
     judge_stop,
+    line_slope,
     top_of,
     x_offset,
 )
@@ -81,13 +83,14 @@ class ApproachStatus(BaseModel):
     track_id: int | None = None
 
 
-@dataclass(frozen=True)
-class _Progress:
-    """Where the toy's top edge was when the current stretch of driving was last judged."""
+@dataclass
+class _Window:
+    """The toy's top-edge readings in the current stretch of driving, to judge progress."""
 
     track_id: int
-    at_s: float
-    top: float
+    started_s: float
+    times_s: list[float] = field(default_factory=list)
+    tops: list[float] = field(default_factory=list)
 
 
 class ApproachToy:
@@ -123,7 +126,8 @@ class ApproachToy:
         self._last_frame_s: float | None = None
         self._look_from_s = 0.0
         self._command: DriveCommand | None = None
-        self._progress: _Progress | None = None
+        self._window: _Window | None = None
+        self._slow_windows = 0
         self._status = ApproachStatus(phase=ApproachPhase.WAITING)
 
     @property
@@ -169,9 +173,8 @@ class ApproachToy:
         if close_enough(target, self._config):
             return self._settle(now)
         if self._stalled(target, now):
-            return self._finish(
-                ApproachOutcome.STALLED, f"toy not closer in {self._config.stall_s:g} s"
-            )
+            seconds = self._config.stall_s * self._config.stall_windows
+            return self._finish(ApproachOutcome.STALLED, f"toy not closer in {seconds:g} s")
         return self._drive_toward(target)
 
     def cancel(self) -> ApproachStatus:
@@ -219,29 +222,34 @@ class ApproachToy:
         return self._drive_toward(target)
 
     def _stalled(self, target: Track, now: float) -> bool:
-        """True if driving has not moved the toy's top edge down enough in ``stall_s``."""
+        """True after ``stall_windows`` windows in a row in which the toy came no closer."""
         if self._config.stall_move == 0.0:
             return False
-        progress = self._progress
+        window = self._window
         if (
-            progress is None
-            or progress.track_id != target.track_id
+            window is None
+            or window.track_id != target.track_id
             or self._status.phase is not ApproachPhase.DRIVING
         ):
-            self._progress = _Progress(target.track_id, now, top_of(target))
+            self._window = window = _Window(target.track_id, now)
+            self._slow_windows = 0
+        window.times_s.append(now)
+        window.tops.append(top_of(target))
+        if now - window.started_s < self._config.stall_s:
             return False
-        if now - progress.at_s < self._config.stall_s:
-            return False
-        moved = top_of(target) - progress.top
+        moved = line_slope(window.times_s, window.tops) * (now - window.started_s)
         if moved < self._config.stall_move:
-            return True
-        self._progress = _Progress(target.track_id, now, top_of(target))
-        return False
+            self._slow_windows += 1
+            logger.debug("approach: slow window, top edge moved %.4f", moved)
+        else:
+            self._slow_windows = 0
+        self._window = _Window(target.track_id, now)
+        return self._slow_windows >= self._config.stall_windows
 
     def _stop(self) -> None:
         self._drive.stop()
         self._command = None
-        self._progress = None
+        self._window = None
 
     def _finish(self, outcome: ApproachOutcome, detail: str) -> ApproachStatus:
         self._stop()

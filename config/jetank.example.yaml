@@ -158,17 +158,19 @@ approach:                 # M3 `jetank approach`: face the toy, then drive up to
   stop_top: 0.67          # top edge of the toy's box at the grasp position (15 cm); the distance
                           # cue (the bottom edge leaves the image from ~15 cm). Fits 0.35 + 4.8/cm
   top_tolerance: 0.025    # in the grasp zone within stop_top +- this (~1.2 cm); stops at the near side
-  cruise_speed: 0.8       # forward command far away (x drive.max_speed 0.5)
-  slow_speed: 0.6         # forward command close up; must still move the robot on carpet
+  cruise_speed: 1.0       # forward command far away (x drive.max_speed); the robot is slow:
+                          # ~1.5 cm/s at track power 0.4 on carpet (2026-12-06), no overshoot
+  slow_speed: 0.8         # forward command close up; must still move the robot on carpet
   slow_from: 0.15         # slowing starts this far (top edge) before stop_top, ~27 cm
   steer_gain: 5.0         # turn command per image width of offset
   max_steer: 0.4
   blind_s: 0.3            # stop the tracks if the toy was not seen this long
   lost_timeout_s: 1.5
   settle_s: 0.3           # ignore frames captured this soon after stopping
-  time_limit_s: 30
-  stall_s: 3.0            # top edge moving down less than stall_move in stall_s: stuck, stop
-  stall_move: 0.005       # far away it moves slowly (~0.0005 per cm at 1 m); 0 = off
+  time_limit_s: 60
+  stall_s: 3.0            # a line fitted to the top edge over stall_s moving down less than
+  stall_move: 0.005       # stall_move (far away: ~0.0005 per cm at 1 m; 0 = off), in
+  stall_windows: 2        # this many windows in a row: stuck, stop (jitter: false stalls)
 
 events:
   directory: events       # annotated snapshots + JSON records

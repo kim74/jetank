@@ -11,6 +11,7 @@ from jetank.domain.approach import (
     close_enough,
     drive_toward,
     judge_stop,
+    line_slope,
     remaining,
     top_of,
     x_offset,
@@ -119,3 +120,21 @@ def test_slow_speed_must_not_exceed_cruise_speed() -> None:
 def test_blind_s_must_not_exceed_the_lost_timeout() -> None:
     with pytest.raises(ValidationError, match="blind_s"):
         ApproachConfig(blind_s=2.0, lost_timeout_s=1.0)
+
+
+def test_line_slope_fits_all_points() -> None:
+    assert line_slope([0.0, 1.0, 2.0], [0.4, 0.5, 0.6]) == pytest.approx(0.1)
+    # Jitter around a slope of 0.01 per second averages out.
+    times = [i * 0.1 for i in range(30)]
+    noisy = [0.5 + 0.01 * t + (0.008 if i % 2 else -0.008) for i, t in enumerate(times)]
+    assert line_slope(times, noisy) == pytest.approx(0.01, abs=0.003)
+
+
+@pytest.mark.parametrize(
+    ("times", "values"), [([1.0], [0.5]), ([1.0, 2.0], [0.5]), ([1.0, 1.0], [0.4, 0.5])]
+)
+def test_line_slope_needs_two_points_at_different_times(
+    times: list[float], values: list[float]
+) -> None:
+    with pytest.raises(ValueError, match="point"):
+        line_slope(times, values)

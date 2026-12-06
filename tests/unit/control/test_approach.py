@@ -190,7 +190,11 @@ def test_the_time_limit_stops_the_robot() -> None:
 
 def test_a_toy_that_does_not_come_closer_is_a_stall() -> None:
     rig = Rig()
-    for _ in range(50):
+    for _ in range(70):  # 3.5 s: under two windows of 2 s
+        rig.see(toy(top=0.45), age_s=0.0)
+        rig.run(1)
+    assert rig.approach.status.outcome is None
+    for _ in range(20):
         rig.see(toy(top=0.45), age_s=0.0)
         rig.run(1)
     assert rig.approach.status.outcome is ApproachOutcome.STALLED
@@ -252,7 +256,7 @@ def test_defaults_reach_the_grasp_position_on_the_measured_camera(
     config = ApproachConfig(target_x=STRAIGHT_X)
     assert approach_in(world, clock, config) is ApproachOutcome.REACHED
     assert world.distance_cm() == pytest.approx(15.0, abs=2.0)
-    assert abs(world.bearing_deg()) < 5.0
+    assert abs(world.bearing_deg()) < 0.05 * 117.0  # within the zone's x tolerance
 
 
 def test_tracks_that_cannot_move_stop_as_stalled() -> None:
@@ -270,3 +274,24 @@ def test_too_fast_a_floor_still_ends_stopped_and_never_reverses() -> None:
     outcome = approach_in(world, clock, ApproachConfig(target_x=STRAIGHT_X))
     assert outcome in {ApproachOutcome.REACHED, ApproachOutcome.OVERSHOT}
     assert world.distance_cm() > 10.0
+
+
+def test_jitter_does_not_stall_a_slowly_closing_toy() -> None:
+    # Run 2 on carpet, 2026-12-06: ~1.8 cm/s at ~60 cm moves the top edge ~0.0024 per second,
+    # under the detection's jitter of about +-0.01 from frame to frame.
+    rig = Rig(CONFIG.model_copy(update={"stall_move": 0.005, "stall_s": 3.0}))
+    jitter = (0.0, 0.009, -0.008, 0.004, -0.009, 0.007, -0.003)
+    for step in range(200):  # 10 s, a frame every step
+        top = 0.43 + 0.0024 * step * TICK_S + jitter[step % len(jitter)]
+        rig.see(toy(top=top), age_s=0.0)
+        rig.run(1)
+    assert rig.approach.status.outcome is None
+
+
+def test_one_slow_window_alone_is_not_a_stall() -> None:
+    rig = Rig()
+    for step in range(120):  # 2 s standing still, then 4 s closing
+        top = 0.45 if step < 40 else 0.45 + 0.01 * (step - 40) * TICK_S
+        rig.see(toy(top=top), age_s=0.0)
+        rig.run(1)
+    assert rig.approach.status.outcome is None
