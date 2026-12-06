@@ -8,7 +8,8 @@ blocks; the caller calls it often (every 50 ms or so) from the thread that ticks
 watchdog. Every step repeats the turn command, so the watchdog stops the robot if the caller
 stops stepping.
 
-Fail-safe: the robot stops on every outcome, including a perception fault, and
+Fail-safe: the robot stops on every outcome, including a perception fault and a stall
+(the toy stays put in the image while the robot is told to turn), and
 :meth:`TurnRateCalibration.cancel` stops it from outside. Stale results offer no toy, so they
 are ignored, and the time limit ends the attempt.
 """
@@ -49,6 +50,8 @@ class CalibrationOutcome(str, Enum):
 
     MEASURED = "measured"
     TIMED_OUT = "timed_out"
+    STALLED = "stalled"
+    """The toy stayed put in the image while the robot was told to turn."""
     PERCEPTION_FAILED = "perception_failed"
     CANCELLED = "cancelled"
 
@@ -108,6 +111,7 @@ class TurnRateCalibration:
         self._last_frame_s: float | None = None
         self._away_since_s: float | None = None
         self._went_away = False
+        self._still: Sighting | None = None
         self._first_crossing_s: float | None = None
         self._status = CalibrationStatus(phase=CalibrationPhase.SEARCHING)
         self._drive.command(self._command)
@@ -136,9 +140,12 @@ class TurnRateCalibration:
         toy = choose_target(snapshot.targets, self._label, previous_id)
         if toy is None:
             self._note_absent(frame_s)
+            self._still = None
             return self._status
         self._away_since_s = None
         sighting = Sighting.of(toy, frame_s)
+        if self._stalled(sighting):
+            return self._finish(CalibrationOutcome.STALLED)
         before, self._last = self._last, sighting
         if before is None:
             return self._status
@@ -155,6 +162,20 @@ class TurnRateCalibration:
             self._drive.stop()
             return self._status
         return self._finish(CalibrationOutcome.CANCELLED)
+
+    def _stalled(self, sighting: Sighting) -> bool:
+        """True once the toy has stayed within ``stall_move`` for ``stall_s`` after spin-up."""
+        if sighting.frame_s - self._started_s < self._config.spin_up_s:
+            return False
+        still = self._still
+        if (
+            still is None
+            or still.track_id != sighting.track_id
+            or abs(sighting.x - still.x) > self._config.stall_move
+        ):
+            self._still = sighting  # moving: measure stillness from here
+            return False
+        return sighting.frame_s - still.frame_s >= self._config.stall_s
 
     def _note_absent(self, frame_s: float) -> None:
         if self._first_crossing_s is None:

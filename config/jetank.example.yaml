@@ -126,19 +126,23 @@ facing:                   # M2 `jetank face`: turn in place until a toy is strai
   target_x: 0.45          # where a straight-ahead toy appears (0.41-0.49 measured 2026-12-06)
   dead_band: 0.04         # centred within target_x +- this
   turn_speed: 0.6         # turn command during a pulse (scaled by drive.max_speed)
-  pulse_s_per_offset: 1.0 # pulse length per unit offset; a toy at the edge gives ~0.5 s...
+  pulse_s_per_offset: 7.0 # pulse s per unit offset: ~70 % of a full correction (10 s measured)
   min_pulse_s: 0.05
-  max_pulse_s: 0.3        # ...capped here, so one pulse cannot overshoot far
+  max_pulse_s: 1.5        # caps one pulse (~17 deg at 11.7 deg/s), so it cannot overshoot far
   settle_s: 0.15          # ignore frames captured this soon after a pulse
   centred_frames: 2       # fresh frames in a row with the toy centred
   lost_timeout_s: 1.5
   time_limit_s: 20
   max_pulses: 40
+  stall_rate: 0.02        # a pulse moving the toy slower than this (image widths/s) made no progress
+  stall_pulses: 2         # ...this many in a row: stuck (e.g. carpet), stop
   calibration:            # `jetank face --calibrate`: one full turn left, then right
     turn_speed: 0.6       # turn command while measuring (scaled by drive.max_speed)
     spin_up_s: 0.5        # ignore the toy passing the centre this soon after starting
     min_away_s: 0.5       # the toy must leave the view this long before the second pass counts
     max_gap_s: 0.3        # don't interpolate between sightings further apart than this
+    stall_s: 2.0          # toy in view but moving less than stall_move this long: stuck, stop
+    stall_move: 0.03      # image widths; above the detection's jitter
     time_limit_s: 90      # per direction, ~2 turns (31 s/turn measured); bounds cable wind-up
 
 events:

@@ -12,18 +12,28 @@ same thread that ticks the drive watchdog. While turning, every step repeats the
 command, so the watchdog stays fed only as long as the behaviour is alive.
 
 Fail-safe: the robot stops on every outcome, including failed or stale perception (stale
-results offer no target), and :meth:`FaceTarget.cancel` stops it from outside.
+results offer no target), and :meth:`FaceTarget.cancel` stops it from outside. Without
+encoders, a stall shows as pulses that do not move the toy in the image: after
+``stall_pulses`` of them in a row the attempt ends as stalled.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
 
-from jetank.domain.facing import FacingOutcome, TurnPulse, choose_target, offset_of, pulse_for
+from jetank.domain.facing import (
+    FacingOutcome,
+    TurnPulse,
+    choose_target,
+    offset_of,
+    pulse_for,
+    pulse_progress,
+)
 from jetank.domain.models import DriveCommand
 
 if TYPE_CHECKING:
@@ -63,6 +73,15 @@ class FacingStatus(BaseModel):
     track_id: int | None = None
 
 
+@dataclass(frozen=True)
+class _PulseStart:
+    """Where the toy was when a pulse started, to judge the pulse once the robot settled."""
+
+    track_id: int
+    offset: float
+    duration_s: float
+
+
 class FaceTarget:
     """Turns the robot until a confirmed toy with ``label`` is centred.
 
@@ -99,6 +118,8 @@ class FaceTarget:
         self._pulse: TurnPulse | None = None
         self._pulse_end_s = 0.0
         self._centred = 0
+        self._pulse_start: _PulseStart | None = None
+        self._slow_pulses = 0
         self._status = FacingStatus(phase=FacingPhase.LOOKING)
 
     @property
@@ -141,6 +162,10 @@ class FaceTarget:
                 return self._finish(FacingOutcome.CENTRED, f"offset {offset:+.3f}")
             return self._status
         self._centred = 0
+        if self._stalled(target.track_id, offset):
+            return self._finish(
+                FacingOutcome.STALLED, f"{self._slow_pulses} pulses without progress"
+            )
         if self._status.pulses >= self._config.max_pulses:
             return self._finish(
                 FacingOutcome.TIMED_OUT, f"{self._config.max_pulses} pulses used up"
@@ -158,6 +183,12 @@ class FaceTarget:
         logger.debug("facing: turn %+.2f for %.2f s", pulse.angular, pulse.duration_s)
         self._pulse = pulse
         self._pulse_end_s = now + pulse.duration_s
+        if self._status.track_id is not None and self._status.offset is not None:
+            self._pulse_start = _PulseStart(
+                track_id=self._status.track_id,
+                offset=self._status.offset,
+                duration_s=pulse.duration_s,
+            )
         self._drive.command(DriveCommand(angular=pulse.angular))
         self._status = self._status.model_copy(
             update={"phase": FacingPhase.TURNING, "pulses": self._status.pulses + 1}
@@ -174,6 +205,22 @@ class FaceTarget:
         self._last_seen_s = max(self._last_seen_s, self._look_from_s)
         self._status = self._status.model_copy(update={"phase": FacingPhase.LOOKING})
         return self._status
+
+    def _stalled(self, track_id: int, offset: float) -> bool:
+        """Judge the last pulse by where it moved the toy; True after too many slow ones."""
+        start, self._pulse_start = self._pulse_start, None
+        if start is None or self._config.stall_rate == 0.0:
+            return False
+        if start.track_id != track_id:
+            self._slow_pulses = 0  # a different toy: no comparison possible
+            return False
+        progress = pulse_progress(start.offset, offset, start.duration_s)
+        if progress < self._config.stall_rate:
+            self._slow_pulses += 1
+            logger.debug("facing: slow pulse, %.3f image widths/s", progress)
+        else:
+            self._slow_pulses = 0
+        return self._slow_pulses >= self._config.stall_pulses
 
     def _wait_or_lose(self, now: float) -> FacingStatus:
         if now - self._last_seen_s > self._config.lost_timeout_s:

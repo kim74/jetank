@@ -39,6 +39,8 @@ class FacingOutcome(str, Enum):
     """The camera or the model failed (fail-safe)."""
     CANCELLED = "cancelled"
     """Stopped from outside (STOP, Ctrl-C)."""
+    STALLED = "stalled"
+    """Pulses did not move the toy in the image: the robot is stuck (e.g. carpet)."""
 
 
 class TurnPulse(BaseModel):
@@ -73,6 +75,21 @@ def pulse_for(offset: float, config: FacingConfig) -> TurnPulse | None:
         config.max_pulse_s, max(config.min_pulse_s, abs(offset) * config.pulse_s_per_offset)
     )
     return TurnPulse(angular=math.copysign(config.turn_speed, offset), duration_s=duration_s)
+
+
+def pulse_progress(offset_before: float, offset_after: float, duration_s: float) -> float:
+    """How fast a pulse moved the toy toward the target, in image widths per second.
+
+    Positive when the toy moved toward (or past) the target, negative when it moved away;
+    near zero when the robot did not turn.
+
+    Args:
+        offset_before: Offset when the pulse started; not zero (a centred toy gets no pulse).
+        offset_after: Offset seen after the pulse, once the robot settled.
+        duration_s: How long the pulse turned the robot; positive.
+    """
+    moved = (offset_before - offset_after) * math.copysign(1.0, offset_before)
+    return moved / duration_s
 
 
 def choose_target(tracks: Iterable[Track], label: str, previous_id: int | None) -> Track | None:

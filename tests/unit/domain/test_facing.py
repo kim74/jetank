@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from jetank.config.facing import FacingConfig
 from jetank.domain.detection import BoundingBox, Track
-from jetank.domain.facing import choose_target, offset_of, pulse_for
+from jetank.domain.facing import choose_target, offset_of, pulse_for, pulse_progress
 
 CONFIG = FacingConfig(
     target_x=0.5, dead_band=0.04, turn_speed=0.6, pulse_s_per_offset=1.0, max_pulse_s=0.3
@@ -102,3 +102,23 @@ def test_config_rejects_min_pulse_above_max() -> None:
 def test_config_rejects_a_turn_speed_beyond_full_scale() -> None:
     with pytest.raises(ValidationError):
         FacingConfig(turn_speed=1.5)
+
+
+def test_pulse_progress_toward_the_target_is_positive() -> None:
+    assert pulse_progress(0.2, 0.1, 0.5) == pytest.approx(0.2)
+    assert pulse_progress(-0.2, -0.1, 0.5) == pytest.approx(0.2)
+    assert pulse_progress(0.2, -0.05, 0.5) == pytest.approx(0.5)  # overshoot is progress
+    assert pulse_progress(0.2, 0.2, 0.5) == 0.0  # stuck
+    assert pulse_progress(0.2, 0.3, 0.5) == pytest.approx(-0.2)  # turned the wrong way
+
+
+@given(
+    before=st.floats(0.01, 0.5) | st.floats(-0.5, -0.01),
+    moved=st.floats(0.0, 0.5),
+    duration_s=st.floats(0.05, 3.0),
+)
+def test_pulse_progress_is_mirror_symmetric(before: float, moved: float, duration_s: float) -> None:
+    after = before - moved if before > 0 else before + moved
+    progress = pulse_progress(before, after, duration_s)
+    assert progress == pytest.approx(moved / duration_s)
+    assert pulse_progress(-before, -after, duration_s) == pytest.approx(progress)

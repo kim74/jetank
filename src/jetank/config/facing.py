@@ -21,6 +21,10 @@ class TurnCalibrationConfig(BaseModel):
         min_away_s: After the first crossing, the toy must be out of view this long before a
             crossing counts as the full turn; jitter while the robot stalls does not.
         max_gap_s: Two sightings of the toy further apart than this are not interpolated.
+        stall_s: Stop as stalled if the toy stays in view and moves less than ``stall_move``
+            for this long after the spin-up (the robot is told to turn but does not).
+        stall_move: Image movement, as a fraction of the width, that counts as turning;
+            above the detection's jitter (~0.01).
         time_limit_s: Give up per direction after this long (bounds how far the cable winds).
             Must allow about two turns: the first pass can fall in the spin-up. Measured
             2026-12-06: 31 s per turn on hard floor at track power 0.3.
@@ -32,6 +36,8 @@ class TurnCalibrationConfig(BaseModel):
     spin_up_s: float = Field(default=0.5, ge=0.0, le=5.0)
     min_away_s: float = Field(default=0.5, gt=0.0, le=10.0)
     max_gap_s: float = Field(default=0.3, gt=0.0, le=2.0)
+    stall_s: float = Field(default=2.0, gt=0.0, le=30.0)
+    stall_move: float = Field(default=0.03, gt=0.0, le=0.5)
     time_limit_s: float = Field(default=90.0, gt=0.0, le=300.0)
 
     @model_validator(mode="after")
@@ -52,8 +58,10 @@ class FacingConfig(BaseModel):
         dead_band: The toy counts as centred within ``target_x +- dead_band``.
         turn_speed: Turn command during a pulse, before ``drive.max_speed`` scales it; high
             enough that the tracks actually start turning on carpet.
-        pulse_s_per_offset: Pulse length per unit of horizontal offset, in seconds: a toy at
-            the frame's edge (offset ~0.5) gives about half of this.
+        pulse_s_per_offset: Pulse length per unit of horizontal offset, in seconds. Measured
+            2026-12-06 on hard floor at ``turn_speed`` 0.6 x ``max_speed`` 0.5: one second
+            moves the toy 0.10 of the image width, so 10 s would correct fully; 7 s corrects
+            ~70 % per pulse and stays clear of overshoot (slower floors only undershoot).
         min_pulse_s / max_pulse_s: Pulse length limits; the maximum bounds how far one pulse
             can overshoot.
         settle_s: After a pulse, frames captured earlier than this are ignored (the robot may
@@ -62,6 +70,10 @@ class FacingConfig(BaseModel):
         lost_timeout_s: Give up if no confirmed toy is seen this long after settling.
         time_limit_s: Give up after this long in total.
         max_pulses: Give up after this many pulses (oscillation guard).
+        stall_rate: A pulse that moves the toy less than this, in image widths per second of
+            turning, made no progress; a fifth of the 0.10 measured on hard floor. 0 turns
+            the check off.
+        stall_pulses: Stop as stalled after this many pulses in a row without progress.
         calibration: Turn-rate measurement (``jetank face --calibrate``).
     """
 
@@ -70,14 +82,16 @@ class FacingConfig(BaseModel):
     target_x: float = Field(default=0.5, ge=0.1, le=0.9)
     dead_band: float = Field(default=0.04, gt=0.0, le=0.2)
     turn_speed: float = Field(default=0.6, gt=0.0, le=1.0)
-    pulse_s_per_offset: float = Field(default=1.0, gt=0.0, le=5.0)
+    pulse_s_per_offset: float = Field(default=7.0, gt=0.0, le=20.0)
     min_pulse_s: float = Field(default=0.05, gt=0.0, le=1.0)
-    max_pulse_s: float = Field(default=0.3, gt=0.0, le=2.0)
+    max_pulse_s: float = Field(default=1.5, gt=0.0, le=3.0)
     settle_s: float = Field(default=0.15, ge=0.0, le=2.0)
     centred_frames: int = Field(default=2, ge=1, le=30)
     lost_timeout_s: float = Field(default=1.5, gt=0.0, le=30.0)
     time_limit_s: float = Field(default=20.0, gt=0.0, le=300.0)
     max_pulses: int = Field(default=40, ge=1, le=1000)
+    stall_rate: float = Field(default=0.02, ge=0.0, le=1.0)
+    stall_pulses: int = Field(default=2, ge=1, le=20)
     calibration: TurnCalibrationConfig = TurnCalibrationConfig()
 
     @model_validator(mode="after")

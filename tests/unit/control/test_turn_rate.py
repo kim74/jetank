@@ -188,3 +188,49 @@ def test_defaults_measure_both_ways_at_the_slowest_rate_seen() -> None:
         status = rig.run(rig.calibrate(world, direction, config), max_steps=10_000)
         assert status.outcome is CalibrationOutcome.MEASURED, direction
         assert status.period_s == pytest.approx(31.0, rel=0.01)
+
+
+def test_a_robot_stuck_in_the_carpet_stops_as_stalled() -> None:
+    rig = Rig(max_speed=0.5)
+    world = SpinningWorld(rig.clock, rig.motors, dps_at_full=0.0, toy_bearing_deg=10.0)
+    status = rig.run(rig.calibrate(world))
+    assert status.outcome is CalibrationOutcome.STALLED
+    elapsed_s = rig.clock.monotonic() - 100.0
+    assert elapsed_s == pytest.approx(CONFIG.spin_up_s + CONFIG.stall_s, abs=0.2)
+
+
+class NearlyStillFeed:
+    """A stuck robot whose toy detection jitters by +-0.01."""
+
+    def __init__(self, clock: FakeClock) -> None:
+        self.clock = clock
+        self.frames = 0
+
+    def snapshot(self) -> PerceptionSnapshot:
+        self.frames += 1
+        now = self.clock.monotonic()
+        x = 0.30 + (0.01 if self.frames % 2 else -0.01)
+        return PerceptionSnapshot(
+            taken_s=now, frame_s=now, analysed_s=now, tracks=(toy_at(x),), max_age_s=0.5
+        )
+
+
+def test_small_jitter_does_not_hide_a_stall() -> None:
+    rig = Rig()
+    status = rig.run(rig.calibrate(NearlyStillFeed(rig.clock)))
+    assert status.outcome is CalibrationOutcome.STALLED
+
+
+def test_a_slow_but_turning_robot_is_not_stalled() -> None:
+    rig = Rig(max_speed=0.5)
+    # 2 deg/s: the toy moves 0.04 of the image in 2 s, more than stall_move.
+    world = SpinningWorld(rig.clock, rig.motors, dps_at_full=2.0 / 0.25, toy_bearing_deg=40.0)
+    status = rig.run(rig.calibrate(world), max_steps=10_000)
+    assert status.outcome is CalibrationOutcome.TIMED_OUT  # too slow for a turn, but moving
+
+
+def test_a_toy_out_of_view_cannot_show_a_stall() -> None:
+    """Known gap: stuck facing away from the toy, only the time limit stops the robot."""
+    rig = Rig()
+    status = rig.run(rig.calibrate(FakePerceptionFeed()))
+    assert status.outcome is CalibrationOutcome.TIMED_OUT
