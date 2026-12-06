@@ -27,6 +27,7 @@ from jetank.config.base import SECTION as _SECTION
 from jetank.config.base import Backend
 from jetank.config.dataset import DatasetConfig
 from jetank.config.facing import FacingConfig
+from jetank.config.grasp import GraspConfig
 from jetank.config.perception import PerceptionConfig
 from jetank.config.recording import ScenesConfig, TeachConfig
 from jetank.config.servos import ArmConfig, GripperConfig, ServosConfig
@@ -335,6 +336,7 @@ class JetankSettings(BaseSettings):
     perception: PerceptionConfig = PerceptionConfig()
     facing: FacingConfig = FacingConfig()
     approach: ApproachConfig = ApproachConfig()
+    grasp: GraspConfig = GraspConfig()
     events: EventsConfig = EventsConfig()
     teach: TeachConfig = TeachConfig()
     scenes: ScenesConfig = ScenesConfig()

@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+from pydantic import ValidationError
+
+from jetank.config.grasp import GraspConfig
+from jetank.domain.detection import BoundingBox, Track
+from jetank.domain.grasp import (
+    UNKNOWN_ANIMAL,
+    GraspAttempt,
+    GraspOutcome,
+    JawReading,
+    judge_grasp,
+    toy_at_spot,
+)
+
+CONFIG = GraspConfig(check_x=0.43, check_top=0.67, check_tolerance=0.1)
+HOLDING = JawReading(position=798, holding=True)
+EMPTY = JawReading(position=655, holding=False)
+
+
+def toy(center_x: float = 0.43, top: float = 0.67, label: str = "toy_animal") -> Track:
+    box = BoundingBox(x1=center_x - 0.05, y1=top, x2=center_x + 0.05, y2=min(1.0, top + 0.25))
+    return Track(
+        track_id=1,
+        label=label,
+        box=box,
+        confidence=0.8,
+        hits=1,
+        first_seen_s=0.0,
+        last_seen_s=0.0,
+    )
+
+
+def test_a_toy_at_the_grasp_spot_is_still_there() -> None:
+    assert toy_at_spot([toy()], "toy_animal", CONFIG)
+    assert toy_at_spot([toy(center_x=0.52, top=0.6)], "toy_animal", CONFIG)
+
+
+@pytest.mark.parametrize(("center_x", "top"), [(0.2, 0.67), (0.43, 0.45), (0.7, 0.9)])
+def test_a_toy_elsewhere_is_not_at_the_spot(center_x: float, top: float) -> None:
+    assert not toy_at_spot([toy(center_x=center_x, top=top)], "toy_animal", CONFIG)
+
+
+def test_other_labels_and_no_tracks_are_not_at_the_spot() -> None:
+    assert not toy_at_spot([toy(label="floor")], "toy_animal", CONFIG)
+    assert not toy_at_spot([], "toy_animal", CONFIG)
+
+
+@pytest.mark.parametrize(
+    ("left_on_floor", "jaws", "expected"),
+    [
+        (True, HOLDING, GraspOutcome.MISSED),
+        (True, EMPTY, GraspOutcome.MISSED),
+        (False, HOLDING, GraspOutcome.HELD),
+        (False, EMPTY, GraspOutcome.HELD_THIN),
+        (False, None, GraspOutcome.HELD_THIN),
+        (None, HOLDING, GraspOutcome.HELD),  # the camera could not judge: the jaws decide
+        (None, EMPTY, GraspOutcome.MISSED),
+        (None, None, GraspOutcome.MISSED),
+    ],
+)
+def test_judging_the_grasp(
+    left_on_floor: bool | None, jaws: JawReading | None, expected: GraspOutcome
+) -> None:
+    assert judge_grasp(left_on_floor, jaws) is expected
+
+
+def test_only_held_outcomes_count_as_lifted() -> None:
+    assert {o for o in GraspOutcome if o.lifted} == {GraspOutcome.HELD, GraspOutcome.HELD_THIN}
+
+
+def test_an_attempt_round_trips_through_json() -> None:
+    attempt = GraspAttempt(
+        record_id="20261206-162108-000000",
+        recorded_at=datetime(2026, 12, 6, 16, 21, 8, tzinfo=timezone.utc),
+        animal="  Cow ",
+        toy_box=toy().box,
+        approach="reached",
+        closed_jaws=HOLDING,
+        lifted_jaws=HOLDING,
+        toy_left_on_floor=False,
+        outcome=GraspOutcome.HELD,
+    )
+    assert attempt.animal == "cow"
+    assert GraspAttempt.model_validate_json(attempt.model_dump_json()) == attempt
+
+
+def test_attempts_default_to_an_unknown_animal_and_refuse_odd_names() -> None:
+    moment = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    attempt = GraspAttempt(
+        record_id="20261206-000000-000000", recorded_at=moment, outcome=GraspOutcome.MISSED
+    )
+    assert attempt.animal == UNKNOWN_ANIMAL
+    with pytest.raises(ValidationError):
+        GraspAttempt(
+            record_id="20261206-000000-000000",
+            recorded_at=moment,
+            animal="../cow",
+            outcome=GraspOutcome.MISSED,
+        )

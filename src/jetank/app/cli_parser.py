@@ -218,6 +218,25 @@ def build_parser() -> argparse.ArgumentParser:
     approach.add_argument(
         "--repeat", action="store_true", help="after each attempt, Enter approaches again"
     )
+    grasp = commands.add_parser(
+        "grasp",
+        help="face and approach the nearest toy, grasp it and check that it came off the "
+        "floor, then put it back (M4); every attempt is saved in the animal's folder under "
+        "grasp.memory_directory; DRIVES THE ROBOT AND MOVES THE ARM: clear the area",
+    )
+    grasp.add_argument(
+        "--animal",
+        default="unknown",
+        help="which toy it is, e.g. 'cow': the folder the attempt is saved in (default: "
+        "%(default)s)",
+    )
+    grasp.add_argument(
+        "--label",
+        help="detection label of the toys (default: the toy model's first non-floor class)",
+    )
+    grasp.add_argument(
+        "--repeat", action="store_true", help="after each attempt, Enter tries again"
+    )
     dataset = commands.add_parser(
         "dataset",
         help="'build': check the outlines drawn on the exported scenes and write the YOLO "

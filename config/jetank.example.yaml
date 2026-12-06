@@ -177,6 +177,25 @@ approach:                 # M3 `jetank approach`: face the toy, then drive up to
   stall_move: 0.005       # stall_move (far away: ~0.0005 per cm at 1 m; 0 = off), in
   stall_windows: 2        # this many windows in a row: stuck, stop (jitter: false stalls)
 
+grasp:                    # M4 `jetank grasp --animal cow`: approach, grasp, check, put back
+  pre_grasp_pose: pre_grasp  # names in arm.poses
+  grasp_pose: grasp
+  carry_pose: carry
+  search_pose: search
+  open_s: 0.9             # wait after opening the jaws
+  close_s: 1.2            # wait after closing, then read where the jaws stopped
+  settle_s: 0.3           # extra wait after every arm move
+  lift_hold_s: 0.5        # in carry, before reading the jaws again (a slipping toy lets them close)
+  check_x: 0.43           # where a toy left on the floor at the grasp position shows in the carry
+  check_top: 0.67         # pose's view (box centre x, top edge); MEASURE with
+                          # `jetank measure --pose carry` (toy at 15 cm); defaults = search pose
+  check_tolerance: 0.12   # a toy this close to check_x / check_top is still there: missed
+  check_frames: 5         # frames after the lift; the majority decides
+  check_timeout_s: 2.0    # no fresh frames in this long: the jaws decide alone
+  put_back: true          # set a lifted toy down where it was and go back to search
+  time_limit_s: 40
+  memory_directory: data/grasp_memory  # one folder per animal; photos: keep out of git
+
 events:
   directory: events       # annotated snapshots + JSON records
   label_cooldown_s: 30

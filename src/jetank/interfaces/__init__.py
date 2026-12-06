@@ -7,6 +7,7 @@ from jetank.interfaces.detector import Detector
 from jetank.interfaces.display import Display
 from jetank.interfaces.events import EventSink
 from jetank.interfaces.frame_source import FrameSource
+from jetank.interfaces.grasp_memory import GraspMemory
 from jetank.interfaces.grasp_store import GraspStore
 from jetank.interfaces.host import HostInfo
 from jetank.interfaces.i2c import I2CBus
@@ -26,6 +27,7 @@ __all__ = [
     "EventSink",
     "FrameAnalyzer",
     "FrameSource",
+    "GraspMemory",
     "GraspStore",
     "HostInfo",
     "I2CBus",

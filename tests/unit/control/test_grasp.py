@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import pytest
+
+from jetank.config.grasp import GraspConfig
+from jetank.control.arm import ArmController
+from jetank.control.grasp import GraspPhase, GraspPoses, GraspSequence
+from jetank.control.gripper import GripperController
+from jetank.domain.detection import BoundingBox, Track
+from jetank.domain.grasp import GraspOutcome
+from jetank.domain.perception import PerceptionFault, PerceptionSnapshot
+from jetank.domain.servo import ArmPose, GripperCalibration, JointCalibration, JointName
+from jetank.drivers.fake import FakeClock, FakeServo, FakeServoBus
+from jetank.errors import ServoError
+
+GRIPPER = GripperCalibration(servo_id=4, open_position=955, closed_position=740, grip_overshoot=130)
+HOLDING_MARGIN = 80  # holding from 690 (grip position 610 + 80)
+JOINTS = {
+    JointName.SHOULDER: JointCalibration(
+        servo_id=2, min_position=223, max_position=948, home_position=870
+    ),
+    JointName.ELBOW: JointCalibration(
+        servo_id=3, min_position=90, max_position=985, home_position=479
+    ),
+}
+POSES = GraspPoses(
+    pre_grasp=ArmPose(positions={JointName.SHOULDER: 850, JointName.ELBOW: 143}),
+    grasp=ArmPose(positions={JointName.SHOULDER: 858, JointName.ELBOW: 147}),
+    carry=ArmPose(positions={JointName.SHOULDER: 749, JointName.ELBOW: 161}),
+    search=ArmPose(positions={JointName.SHOULDER: 724, JointName.ELBOW: 210}),
+)
+CONFIG = GraspConfig(check_frames=3, check_timeout_s=1.0, time_limit_s=30.0)
+TICK_S = 0.05
+
+
+@dataclass
+class JawsBus(FakeServoBus):
+    """A bus whose closing jaws stop where an object between them holds them."""
+
+    jaws_stop_at: int | None = None
+
+    def move(self, servo_id: int, position: int, duration_s: float) -> None:
+        super().move(servo_id, position, duration_s)
+        closing = servo_id == GRIPPER.servo_id and position == GRIPPER.grip_position
+        if closing and self.jaws_stop_at is not None:
+            self.servos[servo_id].position = self.jaws_stop_at
+
+
+@dataclass
+class Camera:
+    """A new frame on every look, showing ``tracks`` once the robot is in ``show_from``."""
+
+    clock: FakeClock
+    tracks: tuple[Track, ...] = ()
+    looks: int = 0
+    fault: PerceptionFault | None = None
+    frames: list[float] = field(default_factory=list)
+
+    def snapshot(self) -> PerceptionSnapshot:
+        self.looks += 1
+        now = self.clock.monotonic()
+        if self.fault is not None:
+            return PerceptionSnapshot(
+                taken_s=now, max_age_s=0.5, fault=self.fault, fault_detail="broken"
+            )
+        self.frames.append(now)
+        return PerceptionSnapshot(
+            taken_s=now, frame_s=now, analysed_s=now, tracks=self.tracks, max_age_s=0.5
+        )
+
+
+def toy_at_the_spot() -> Track:
+    return Track(
+        track_id=1,
+        label="toy_animal",
+        box=BoundingBox(x1=0.38, y1=0.67, x2=0.48, y2=0.95),
+        confidence=0.8,
+        hits=3,
+        first_seen_s=0.0,
+        last_seen_s=0.0,
+        confirmed=True,
+    )
+
+
+class Rig:
+    def __init__(self, config: GraspConfig = CONFIG, jaws_stop_at: int | None = 798) -> None:
+        self.clock = FakeClock(100.0)
+        self.bus = JawsBus(
+            servos={
+                2: FakeServo(position=724),
+                3: FakeServo(position=210),
+                4: FakeServo(position=955),
+            },
+            jaws_stop_at=jaws_stop_at,
+        )
+        self.arm = ArmController(self.bus, JOINTS, 150.0)
+        self.gripper = GripperController(self.bus, GRIPPER, 0.8, 0.5)
+        self.camera = Camera(self.clock)
+        self.sequence = GraspSequence(
+            self.arm,
+            self.gripper,
+            self.camera,
+            self.clock,
+            config,
+            POSES,
+            "toy_animal",
+            HOLDING_MARGIN,
+        )
+        self.phases: list[GraspPhase] = []
+
+    def run(self, max_steps: int = 2000) -> GraspOutcome:
+        for _ in range(max_steps):
+            status = self.sequence.step()
+            if not self.phases or self.phases[-1] is not status.phase:
+                self.phases.append(status.phase)
+            if status.outcome is not None:
+                return status.outcome
+            self.clock.advance(TICK_S)
+        raise AssertionError("grasp did not end")
+
+    def shoulder(self) -> int:
+        return self.bus.servos[2].position
+
+    def jaws(self) -> int:
+        return self.bus.servos[4].position
+
+
+def test_a_firm_grasp_lifts_checks_and_puts_the_toy_back() -> None:
+    rig = Rig()
+    assert rig.run() is GraspOutcome.HELD
+    status = rig.sequence.status
+    assert status.closed_jaws is not None
+    assert status.closed_jaws.position == 798
+    assert status.closed_jaws.holding
+    assert status.lifted_jaws is not None
+    assert status.lifted_jaws.holding
+    assert status.toy_left_on_floor is False
+    assert rig.phases == [
+        GraspPhase.OPENING,
+        GraspPhase.LOWERING,
+        GraspPhase.REACHING,
+        GraspPhase.CLOSING,
+        GraspPhase.LIFTING,
+        GraspPhase.CHECKING,
+        GraspPhase.PUTTING_DOWN,
+        GraspPhase.RELEASING,
+        GraspPhase.RETURNING,
+        GraspPhase.DONE,
+    ]
+    assert rig.shoulder() == 724  # back in the search pose
+    assert rig.jaws() == GRIPPER.open_position
+
+
+def test_the_arm_moves_only_after_each_move_had_its_time() -> None:
+    rig = Rig()
+    rig.sequence.step()  # opening
+    rig.sequence.step()
+    assert rig.sequence.status.phase is GraspPhase.OPENING  # still waiting for the jaws
+    rig.clock.advance(CONFIG.open_s)
+    rig.sequence.step()
+    assert rig.sequence.status.phase is GraspPhase.LOWERING
+    assert rig.shoulder() == 850
+
+
+def test_a_toy_still_on_the_floor_is_missed_and_the_jaws_open() -> None:
+    rig = Rig(jaws_stop_at=655)
+    rig.camera.tracks = (toy_at_the_spot(),)
+    assert rig.run() is GraspOutcome.MISSED
+    assert rig.sequence.status.toy_left_on_floor is True
+    assert GraspPhase.PUTTING_DOWN not in rig.phases
+    assert rig.jaws() == GRIPPER.open_position
+    assert rig.shoulder() == 724
+
+
+def test_firm_looking_jaws_with_the_toy_still_there_are_a_miss() -> None:
+    rig = Rig(jaws_stop_at=798)  # e.g. pinched the floor mat
+    rig.camera.tracks = (toy_at_the_spot(),)
+    assert rig.run() is GraspOutcome.MISSED
+
+
+def test_a_thin_grip_that_lifted_the_toy_counts() -> None:
+    rig = Rig(jaws_stop_at=655)  # thin legs: the jaws close as far as empty ones
+    assert rig.run() is GraspOutcome.HELD_THIN
+
+
+def test_without_fresh_frames_the_jaws_decide() -> None:
+    rig = Rig()
+    rig.camera.fault = PerceptionFault.CAMERA_STALLED
+    assert rig.run() is GraspOutcome.HELD
+    assert rig.sequence.status.toy_left_on_floor is None
+
+
+def test_the_check_only_uses_frames_from_after_the_lift() -> None:
+    rig = Rig()
+    rig.run()
+    lifted_at = rig.camera.frames[0]
+    assert len(rig.camera.frames) == CONFIG.check_frames
+    assert all(frame >= lifted_at for frame in rig.camera.frames)
+
+
+def test_without_put_back_the_toy_stays_in_the_carry_pose() -> None:
+    rig = Rig(CONFIG.model_copy(update={"put_back": False}))
+    assert rig.run() is GraspOutcome.HELD
+    assert rig.shoulder() == 749
+    assert rig.jaws() == 798
+    assert rig.sequence.status.detail == "holding in the carry pose"
+
+
+def test_a_servo_fault_ends_the_attempt_without_further_commands() -> None:
+    rig = Rig()
+    for _ in range(30):  # into the lowering
+        rig.sequence.step()
+        rig.clock.advance(TICK_S)
+    moves = len(rig.bus.moves)
+    rig.bus.fail_with = ServoError("servo 2 reported fault 0x01")
+    assert rig.run() is GraspOutcome.FAILED
+    assert "0x01" in rig.sequence.status.detail
+    assert len(rig.bus.moves) == moves
+
+
+def test_the_time_limit_ends_the_attempt() -> None:
+    rig = Rig(CONFIG.model_copy(update={"time_limit_s": 1.0}))
+    assert rig.run() is GraspOutcome.TIMED_OUT
+
+
+def test_cancel_ends_the_attempt_and_is_idempotent() -> None:
+    rig = Rig()
+    rig.sequence.step()
+    moves = len(rig.bus.moves)
+    assert rig.sequence.cancel().outcome is GraspOutcome.CANCELLED
+    assert rig.sequence.cancel().outcome is GraspOutcome.CANCELLED
+    assert rig.sequence.step().outcome is GraspOutcome.CANCELLED
+    assert len(rig.bus.moves) == moves
+
+
+@pytest.mark.parametrize("on_floor_frames", [0, 1, 2, 3])
+def test_the_majority_of_frames_decides(on_floor_frames: int) -> None:
+    rig = Rig()
+    seen = iter([True] * on_floor_frames + [False] * (3 - on_floor_frames))
+    original = rig.camera.snapshot
+
+    def look() -> PerceptionSnapshot:
+        snapshot = original()
+        if rig.sequence.status.phase is GraspPhase.CHECKING:
+            tracks = (toy_at_the_spot(),) if next(seen, False) else ()
+            snapshot = snapshot.model_copy(update={"tracks": tracks})
+        return snapshot
+
+    rig.camera.snapshot = look  # type: ignore[method-assign]
+    outcome = rig.run()
+    assert outcome is (GraspOutcome.MISSED if on_floor_frames >= 2 else GraspOutcome.HELD)

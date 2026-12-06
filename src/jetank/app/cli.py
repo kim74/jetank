@@ -21,6 +21,7 @@ from jetank.app.arm_commands import cmd_arm_status, cmd_poses
 from jetank.app.cli_parser import build_parser
 from jetank.app.dataset_commands import cmd_build_dataset, cmd_export_scenes
 from jetank.app.face_command import cmd_face, with_turn
+from jetank.app.grasp_command import cmd_grasp
 from jetank.app.measure_command import MeasureOptions, cmd_measure, cmd_measure_report
 from jetank.app.pose_review import cmd_review_poses
 from jetank.app.prelabel_command import cmd_prelabel
@@ -202,6 +203,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "face":
             pose = None if args.pose == "none" else args.pose
             return cmd_face(settings, args.label, pose, args.repeat)
+        if args.command == "grasp":
+            return cmd_grasp(settings, args.animal, args.label, args.repeat)
         if args.command == "approach":
             pose = None if args.pose == "none" else args.pose
             return cmd_approach(settings, args.label, pose, args.repeat)
