@@ -31,9 +31,9 @@ class GraspConfig(BaseModel):
         lift_hold_s: Wait in the carry pose before reading the jaws again (a toy that
             slips out lets them close further).
         check_x / check_top: Where the toy's box (centre x, top edge) appears in the carry
-            pose's camera view if it is still on the floor at the grasp position. To be
-            measured (`jetank measure --pose carry`, toy at 15 cm); the defaults are those of
-            the search pose, which is close to the carry pose.
+            pose's camera view if it is still on the floor at the grasp position. Measured
+            with `jetank measure --pose carry` on 2026-12-06: x 0.43, top 0.66 at 15 cm
+            (0.47 / 0.71 at 10 cm, still within the tolerance).
         check_tolerance: A toy within this of ``check_x`` and of ``check_top`` is still at
             the spot; wide, so that a toy pushed a little counts as missed.
         check_frames: Frames analysed after the lift to judge the spot; the majority decides.
@@ -56,7 +56,7 @@ class GraspConfig(BaseModel):
     settle_s: float = Field(default=0.3, ge=0.0, le=3.0)
     lift_hold_s: float = Field(default=0.5, ge=0.0, le=5.0)
     check_x: float = Field(default=0.43, ge=0.0, le=1.0)
-    check_top: float = Field(default=0.67, ge=0.0, le=1.0)
+    check_top: float = Field(default=0.66, ge=0.0, le=1.0)
     check_tolerance: float = Field(default=0.12, gt=0.0, le=0.5)
     check_frames: int = Field(default=5, ge=1, le=30)
     check_timeout_s: float = Field(default=2.0, gt=0.0, le=10.0)

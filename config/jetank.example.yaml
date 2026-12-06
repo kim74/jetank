@@ -187,8 +187,8 @@ grasp:                    # M4 `jetank grasp --animal cow`: approach, grasp, che
   settle_s: 0.3           # extra wait after every arm move
   lift_hold_s: 0.5        # in carry, before reading the jaws again (a slipping toy lets them close)
   check_x: 0.43           # where a toy left on the floor at the grasp position shows in the carry
-  check_top: 0.67         # pose's view (box centre x, top edge); MEASURE with
-                          # `jetank measure --pose carry` (toy at 15 cm); defaults = search pose
+  check_top: 0.66         # pose's view (box centre x, top edge); measured 2026-12-06 with
+                          # `jetank measure --pose carry`: toy at 15 cm (0.47 / 0.71 at 10 cm)
   check_tolerance: 0.12   # a toy this close to check_x / check_top is still there: missed
   check_frames: 5         # frames after the lift; the majority decides
   check_timeout_s: 2.0    # no fresh frames in this long: the jaws decide alone
