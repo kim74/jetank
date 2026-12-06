@@ -13,9 +13,12 @@ from typing import Final
 from jetank.app.pose_review import DEFAULT_PORT as REVIEW_PORT
 from jetank.app.prelabel_command import DEFAULT_DRAFT_CONFIDENCE
 from jetank.app.scene_review import DEFAULT_PORT as SCENE_REVIEW_PORT
+from jetank.domain.measurement import DEFAULT_RELIABLE_RATE
 
 DESCRIPTION: Final = "Command-line entry point: ``jetank <command>``."
 DEFAULT_WARMUP_FRAMES: Final = 15
+DEFAULT_MEASURE_S: Final = 10.0
+DEFAULT_MEASURE_DIRECTORY: Final = Path("data/measurements")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -115,6 +118,45 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("images", nargs="+", type=Path, help="JPEG/PNG files, e.g. scenes")
     analyze.add_argument(
         "--output", type=Path, help="write the images with floor and detections drawn here"
+    )
+    measure = commands.add_parser(
+        "measure",
+        help="perception speed, delay and detection range: holds the arm in the search pose "
+        "and runs the camera model for each distance to a toy that you type in (never drives); "
+        "'--report' prints the saved results without the robot",
+    )
+    measure.add_argument(
+        "--duration",
+        type=float,
+        default=DEFAULT_MEASURE_S,
+        help="seconds per distance (default: %(default)s)",
+    )
+    measure.add_argument(
+        "--label",
+        help="detection label to measure (default: the toy model's first non-floor class)",
+    )
+    measure.add_argument(
+        "--note", default="", help="stored with every run, e.g. 'carpet, daylight, cow'"
+    )
+    measure.add_argument(
+        "--pose",
+        default="search",
+        help="arm pose to hold (default: %(default)s); 'none' leaves the arm limp",
+    )
+    measure.add_argument(
+        "--directory",
+        type=Path,
+        default=DEFAULT_MEASURE_DIRECTORY,
+        help="results directory (default: %(default)s)",
+    )
+    measure.add_argument(
+        "--reliable",
+        type=float,
+        default=DEFAULT_RELIABLE_RATE,
+        help="share of confirmed frames for a reliable distance (default: %(default)s)",
+    )
+    measure.add_argument(
+        "--report", action="store_true", help="print the saved results; opens no hardware"
     )
     dataset = commands.add_parser(
         "dataset",

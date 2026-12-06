@@ -13,10 +13,13 @@ import sys
 import time
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+
 from jetank.app.analyze_command import cmd_analyze
 from jetank.app.arm_commands import cmd_arm_status, cmd_poses
 from jetank.app.cli_parser import build_parser
 from jetank.app.dataset_commands import cmd_build_dataset, cmd_export_scenes
+from jetank.app.measure_command import MeasureOptions, cmd_measure, cmd_measure_report
 from jetank.app.pose_review import cmd_review_poses
 from jetank.app.prelabel_command import cmd_prelabel
 from jetank.app.scene_commands import cmd_scenes
@@ -165,6 +168,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_export_scenes(settings, args.directory, args.to)
         if args.command == "analyze":
             return cmd_analyze(settings, args.images, args.output)
+        if args.command == "measure" and args.report:
+            return cmd_measure_report(args.directory, args.reliable)
+        if args.command == "measure":
+            try:
+                options = MeasureOptions(
+                    duration_s=args.duration,
+                    label=args.label,
+                    note=args.note,
+                    pose=None if args.pose == "none" else args.pose,
+                    directory=args.directory,
+                    min_rate=args.reliable,
+                )
+            except ValidationError as exc:
+                raise JetankError(f"invalid measure options: {exc}") from exc
+            return cmd_measure(settings, options)
         if args.command == "dataset":
             return cmd_build_dataset(settings, args.scenes, args.labelling, args.to)
         if args.command == "scenes" and args.action == "review":
