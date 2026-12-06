@@ -22,6 +22,7 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
+from jetank.config.approach import ApproachConfig
 from jetank.config.base import SECTION as _SECTION
 from jetank.config.base import Backend
 from jetank.config.dataset import DatasetConfig
@@ -333,6 +334,7 @@ class JetankSettings(BaseSettings):
     tracker: TrackerConfig = TrackerConfig()
     perception: PerceptionConfig = PerceptionConfig()
     facing: FacingConfig = FacingConfig()
+    approach: ApproachConfig = ApproachConfig()
     events: EventsConfig = EventsConfig()
     teach: TeachConfig = TeachConfig()
     scenes: ScenesConfig = ScenesConfig()

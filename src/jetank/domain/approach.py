@@ -1,0 +1,95 @@
+"""
+"Approach the toy" decisions: how to drive toward a toy and when it is in the grasp zone (M3).
+
+Layer: domain
+
+Pure functions; :class:`~jetank.control.approach.ApproachToy` applies them over time. The
+distance cue is the top edge of the toy's box (``y1``), which grows as the robot gets closer.
+Positive ``angular`` turns the robot left; a toy left of ``target_x`` has a positive offset.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import TYPE_CHECKING
+
+from jetank.domain.models import DriveCommand
+
+if TYPE_CHECKING:
+    from jetank.config.approach import ApproachConfig
+    from jetank.domain.detection import Track
+
+
+class ApproachOutcome(str, Enum):
+    """How an approach ended."""
+
+    REACHED = "reached"
+    """The toy is in the grasp zone: close enough and straight ahead."""
+    OVERSHOT = "overshot"
+    """The robot stopped too close (the top edge is past the grasp zone)."""
+    OFF_CENTRE = "off_centre"
+    """Close enough, but the toy is beside the grasp position."""
+    LOST = "lost"
+    """No confirmed toy for ``lost_timeout_s``."""
+    TIMED_OUT = "timed_out"
+    """``time_limit_s`` used up."""
+    STALLED = "stalled"
+    """Driving did not bring the toy closer in the image: the robot is stuck."""
+    PERCEPTION_FAILED = "perception_failed"
+    """The camera or the model failed (fail-safe)."""
+    CANCELLED = "cancelled"
+    """Stopped from outside (STOP, Ctrl-C)."""
+
+
+def top_of(track: Track) -> float:
+    """The toy's distance cue: the top edge of its box (larger = closer)."""
+    return track.box.y1
+
+
+def x_offset(track: Track, config: ApproachConfig) -> float:
+    """Horizontal offset of the toy from ``target_x``; positive = toy is to the left."""
+    return config.target_x - track.box.center[0]
+
+
+def remaining(track: Track, config: ApproachConfig) -> float:
+    """How far the top edge still has to move down to ``stop_top``; negative when past it."""
+    return config.stop_top - top_of(track)
+
+
+def close_enough(track: Track, config: ApproachConfig) -> bool:
+    """True once the top edge has reached the near side of the grasp zone: time to stop."""
+    return remaining(track, config) <= config.top_tolerance
+
+
+def drive_toward(track: Track, config: ApproachConfig) -> DriveCommand:
+    """The command that drives toward ``track``, steering it to ``target_x``.
+
+    The forward command falls linearly from ``cruise_speed`` to ``slow_speed`` over the last
+    ``slow_from`` of the top edge's way; the turn command follows the offset, capped at
+    ``max_steer``. Forward only: the robot never reverses here.
+    """
+    if config.slow_from == 0.0:
+        share = 1.0
+    else:
+        share = min(1.0, max(0.0, remaining(track, config) / config.slow_from))
+    linear = config.slow_speed + (config.cruise_speed - config.slow_speed) * share
+    steer = config.steer_gain * x_offset(track, config)
+    angular = max(-config.max_steer, min(config.max_steer, steer))
+    return DriveCommand(linear=linear, angular=angular)
+
+
+def judge_stop(track: Track, config: ApproachConfig) -> ApproachOutcome | None:
+    """Where the robot came to rest: ``None`` if still short of the grasp zone.
+
+    Returns:
+        ``OVERSHOT`` past the zone, ``OFF_CENTRE`` in it but beside the target, ``REACHED``
+        in it and aligned, ``None`` when it should drive on.
+    """
+    left = remaining(track, config)
+    if left > config.top_tolerance:
+        return None
+    if left < -config.top_tolerance:
+        return ApproachOutcome.OVERSHOT
+    if abs(x_offset(track, config)) > config.x_tolerance:
+        return ApproachOutcome.OFF_CENTRE
+    return ApproachOutcome.REACHED

@@ -1,0 +1,79 @@
+"""
+Configuration of "approach the toy": driving up to a toy until it sits in the grasp zone (M3).
+
+Layer: config
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field, model_validator
+
+from jetank.config.base import SECTION
+
+
+class ApproachConfig(BaseModel):
+    """How the robot drives up to a toy, with the arm in the search pose.
+
+    Positions are normalised to the frame (0 = left/top edge, 1 = right/bottom edge). The
+    distance cue is the **top edge** of the toy's box: close up the bottom edge leaves the
+    image (from ~15 cm, 2026-12-06), while the top edge keeps moving down steadily.
+
+    Measured 2026-12-06 (`jetank measure`, search pose, carpet): top edge 0.51 at 30 cm, 0.55
+    at 25, 0.59 at 20, 0.67 at 15 (the grasp position); box centre x 0.42-0.47. The top edge
+    fits ``0.35 + 4.8 / distance_cm``: it moves ~0.02 per cm near the grasp position, but only
+    ~0.0005 per cm at 1 m.
+
+    Attributes:
+        target_x: Where the toy's box centre is steered to, and must be at the end.
+        x_tolerance: The toy is aligned within ``target_x +- x_tolerance``.
+        stop_top: Top edge of the box with the toy in the grasp position.
+        top_tolerance: The toy is in the grasp zone within ``stop_top +- top_tolerance``
+            (~0.02 per cm near the grasp position). The robot stops as soon as the top edge
+            reaches ``stop_top - top_tolerance``; it coasts and the camera lags a little.
+        cruise_speed: Forward command far from the toy, before the drive limit scales it.
+        slow_speed: Forward command for the last part; must still move the robot on carpet.
+        slow_from: Top-edge distance from ``stop_top`` at which slowing down starts; the
+            speed falls linearly from cruise to slow over it.
+        steer_gain: Turn command per unit of horizontal offset (positive offset = toy left).
+            With ``drive.max_speed`` 0.5, ~51 deg/s per unit of track power (measured on hard
+            floor) and a 117 deg field of view, 5 turns at ~1.1 deg/s per degree of offset:
+            an 8 deg offset (0.07 of the width) is corrected at ~9 deg/s.
+        max_steer: Largest turn command while driving.
+        blind_s: Stop the tracks when no fresh sighting of the toy is this old (keep driving
+            through a missed frame or two, never blind for long).
+        lost_timeout_s: Give up if no confirmed toy is seen this long.
+        settle_s: After stopping, frames captured earlier than this are ignored.
+        time_limit_s: Give up after this long in total (bounds the distance driven).
+        stall_s / stall_move: Stop as stalled if, while driving, the top edge moves down less
+            than ``stall_move`` in ``stall_s`` (the robot is told to drive but does not). 0
+            for ``stall_move`` turns the check off. Far away the top edge moves slowly
+            (see above): at 1.5 m and 8 cm/s it moves ~0.006 in 3 s, so keep it small. The
+            detection's jitter (~0.01) can hide a stall for a few windows; the time limit
+            bounds that.
+    """
+
+    model_config = SECTION
+
+    target_x: float = Field(default=0.43, ge=0.1, le=0.9)
+    x_tolerance: float = Field(default=0.05, gt=0.0, le=0.3)
+    stop_top: float = Field(default=0.67, ge=0.2, le=0.95)
+    top_tolerance: float = Field(default=0.025, gt=0.0, le=0.2)
+    cruise_speed: float = Field(default=0.8, gt=0.0, le=1.0)
+    slow_speed: float = Field(default=0.6, gt=0.0, le=1.0)
+    slow_from: float = Field(default=0.15, ge=0.0, le=0.8)
+    steer_gain: float = Field(default=5.0, ge=0.0, le=10.0)
+    max_steer: float = Field(default=0.4, ge=0.0, le=1.0)
+    blind_s: float = Field(default=0.3, gt=0.0, le=2.0)
+    lost_timeout_s: float = Field(default=1.5, gt=0.0, le=30.0)
+    settle_s: float = Field(default=0.3, ge=0.0, le=2.0)
+    time_limit_s: float = Field(default=30.0, gt=0.0, le=300.0)
+    stall_s: float = Field(default=3.0, gt=0.0, le=30.0)
+    stall_move: float = Field(default=0.005, ge=0.0, le=0.3)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ApproachConfig:
+        if self.slow_speed > self.cruise_speed:
+            raise ValueError("slow_speed must not exceed cruise_speed")
+        if self.blind_s > self.lost_timeout_s:
+            raise ValueError("blind_s must not exceed lost_timeout_s")
+        return self

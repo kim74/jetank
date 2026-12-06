@@ -201,6 +201,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MEASURE_DIRECTORY,
         help="with --calibrate: where the results file is (default: %(default)s)",
     )
+    approach = commands.add_parser(
+        "approach",
+        help="face the nearest toy, then drive up to it until it is in the grasp zone, then "
+        "stop (M3); DRIVES THE ROBOT, no obstacle check: clear the area",
+    )
+    approach.add_argument(
+        "--label",
+        help="detection label of the toys (default: the toy model's first non-floor class)",
+    )
+    approach.add_argument(
+        "--pose",
+        default="search",
+        help="arm pose to hold (default: %(default)s); 'none' leaves the arm limp",
+    )
+    approach.add_argument(
+        "--repeat", action="store_true", help="after each attempt, Enter approaches again"
+    )
     dataset = commands.add_parser(
         "dataset",
         help="'build': check the outlines drawn on the exported scenes and write the YOLO "

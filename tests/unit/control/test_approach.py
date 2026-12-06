@@ -1,0 +1,272 @@
+from __future__ import annotations
+
+import pytest
+
+from jetank.config.approach import ApproachConfig
+from jetank.config.settings import DriveConfig
+from jetank.control.approach import ApproachPhase, ApproachToy
+from jetank.control.drive import DriveController
+from jetank.domain.approach import ApproachOutcome
+from jetank.domain.detection import BoundingBox, Track
+from jetank.domain.perception import PerceptionFault, PerceptionSnapshot
+from jetank.drivers.fake import FakeClock, FakeMotorDriver, FakePerceptionFeed
+from tests.unit.control.approach_helpers import STRAIGHT_X, DrivingWorld
+
+CONFIG = ApproachConfig(
+    target_x=0.45,
+    x_tolerance=0.05,
+    stop_top=0.67,
+    top_tolerance=0.02,
+    cruise_speed=0.8,
+    slow_speed=0.4,
+    slow_from=0.2,
+    blind_s=0.3,
+    lost_timeout_s=1.0,
+    settle_s=0.2,
+    time_limit_s=20.0,
+    stall_s=2.0,
+    stall_move=0.01,
+)
+TICK_S = 0.05
+
+
+def toy(center_x: float = 0.45, top: float = 0.5, track_id: int = 1) -> Track:
+    box = BoundingBox(x1=center_x - 0.04, y1=top, x2=center_x + 0.04, y2=min(1.0, top + 0.2))
+    return Track(
+        track_id=track_id,
+        label="toy_animal",
+        box=box,
+        confidence=0.8,
+        hits=3,
+        first_seen_s=0.0,
+        last_seen_s=0.0,
+        confirmed=True,
+    )
+
+
+class Rig:
+    def __init__(self, config: ApproachConfig = CONFIG) -> None:
+        self.clock = FakeClock(100.0)
+        self.motors = FakeMotorDriver()
+        self.drive = DriveController(self.motors, self.clock, DriveConfig(max_speed=1.0))
+        self.feed = FakePerceptionFeed()
+        self.approach = ApproachToy(self.drive, self.feed, self.clock, config, "toy_animal")
+
+    def see(self, *tracks: Track, age_s: float = 0.03) -> None:
+        now = self.clock.monotonic()
+        self.feed.current = PerceptionSnapshot(
+            taken_s=now, frame_s=now - age_s, analysed_s=now, tracks=tracks, max_age_s=0.5
+        )
+
+    def run(self, steps: int) -> None:
+        for _ in range(steps):
+            self.clock.advance(TICK_S)
+            self.approach.step()
+
+
+def test_a_toy_ahead_drives_the_robot_forward() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.45))
+    status = rig.approach.step()
+    assert status.phase is ApproachPhase.DRIVING
+    assert rig.motors.current.left == pytest.approx(0.8)
+    assert rig.motors.current.right == pytest.approx(0.8)
+
+
+def test_a_toy_on_the_left_steers_left_while_driving() -> None:
+    rig = Rig()
+    rig.see(toy(center_x=0.35, top=0.45))
+    rig.approach.step()
+    assert rig.motors.current.right > rig.motors.current.left > 0.0
+
+
+def test_reaching_the_zone_stops_then_judges_a_settled_frame() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.66))
+    assert rig.approach.step().phase is ApproachPhase.SETTLING
+    assert rig.motors.current.is_stopped
+    rig.run(2)  # the same frame, then frames from before settling: not judged
+    rig.see(toy(top=0.67), age_s=0.0)
+    rig.run(2)
+    assert rig.approach.status.phase is ApproachPhase.SETTLING
+    rig.run(3)
+    rig.see(toy(top=0.67))
+    rig.run(1)
+    assert rig.approach.status.outcome is ApproachOutcome.REACHED
+    assert rig.motors.current.is_stopped
+
+
+def settled(rig: Rig, track: Track) -> None:
+    rig.see(toy(top=0.66))
+    rig.approach.step()
+    rig.run(5)
+    rig.see(track)
+    rig.run(1)
+
+
+def test_stopping_short_drives_on() -> None:
+    rig = Rig()
+    settled(rig, toy(top=0.60))
+    assert rig.approach.status.phase is ApproachPhase.DRIVING
+    assert rig.motors.current.left > 0.0
+
+
+def test_stopping_past_the_zone_is_an_overshoot() -> None:
+    rig = Rig()
+    settled(rig, toy(top=0.72))
+    assert rig.approach.status.outcome is ApproachOutcome.OVERSHOT
+
+
+def test_stopping_beside_the_toy_is_off_centre() -> None:
+    rig = Rig()
+    settled(rig, toy(center_x=0.30, top=0.67))
+    assert rig.approach.status.outcome is ApproachOutcome.OFF_CENTRE
+
+
+def test_a_missed_frame_or_two_keeps_the_robot_driving() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.45))
+    rig.approach.step()
+    rig.run(4)  # 0.2 s on the same frame
+    assert rig.approach.status.phase is ApproachPhase.DRIVING
+    assert not rig.motors.current.is_stopped
+
+
+def test_no_fresh_sighting_for_blind_s_stops_then_loses_the_toy() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.45))
+    rig.approach.step()
+    rig.see()  # the toy is gone
+    rig.run(7)
+    assert rig.approach.status.phase is ApproachPhase.WAITING
+    assert rig.motors.current.is_stopped
+    rig.run(14)
+    assert rig.approach.status.outcome is ApproachOutcome.LOST
+
+
+def test_the_toy_seen_again_drives_on() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.45))
+    rig.approach.step()
+    rig.see()
+    rig.run(8)
+    rig.see(toy(top=0.46))
+    rig.run(1)
+    assert rig.approach.status.phase is ApproachPhase.DRIVING
+
+
+def test_stale_results_stop_the_robot() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.45))
+    rig.approach.step()
+    rig.see(toy(top=0.46), age_s=0.6)
+    rig.run(7)
+    assert rig.motors.current.is_stopped
+
+
+def test_a_perception_fault_stops_the_robot_at_once() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.45))
+    rig.approach.step()
+    rig.feed.current = PerceptionSnapshot(
+        taken_s=rig.clock.monotonic(),
+        max_age_s=0.5,
+        fault=PerceptionFault.CAMERA_STALLED,
+        fault_detail="no frame",
+    )
+    rig.run(1)
+    assert rig.approach.status.outcome is ApproachOutcome.PERCEPTION_FAILED
+    assert rig.motors.current.is_stopped
+
+
+def test_the_time_limit_stops_the_robot() -> None:
+    rig = Rig(CONFIG.model_copy(update={"time_limit_s": 1.0, "stall_move": 0.0}))
+    for _ in range(30):
+        rig.see(toy(top=0.45), age_s=0.0)
+        rig.run(1)
+    assert rig.approach.status.outcome is ApproachOutcome.TIMED_OUT
+    assert rig.motors.current.is_stopped
+
+
+def test_a_toy_that_does_not_come_closer_is_a_stall() -> None:
+    rig = Rig()
+    for _ in range(50):
+        rig.see(toy(top=0.45), age_s=0.0)
+        rig.run(1)
+    assert rig.approach.status.outcome is ApproachOutcome.STALLED
+    assert rig.motors.current.is_stopped
+
+
+def test_a_slowly_closing_toy_is_not_a_stall() -> None:
+    rig = Rig()
+    for step in range(60):
+        rig.see(toy(top=0.45 + 0.0003 * step), age_s=0.0)  # 0.012 per 2 s
+        rig.run(1)
+    assert rig.approach.status.outcome is None
+
+
+def test_the_stall_check_can_be_switched_off() -> None:
+    rig = Rig(CONFIG.model_copy(update={"stall_move": 0.0}))
+    for _ in range(50):
+        rig.see(toy(top=0.45), age_s=0.0)
+        rig.run(1)
+    assert rig.approach.status.outcome is None
+
+
+def test_cancel_stops_the_robot_and_is_idempotent() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.45))
+    rig.approach.step()
+    assert rig.approach.cancel().outcome is ApproachOutcome.CANCELLED
+    assert rig.motors.current.is_stopped
+    assert rig.approach.cancel().outcome is ApproachOutcome.CANCELLED
+    assert rig.approach.step().outcome is ApproachOutcome.CANCELLED
+
+
+# --- on a simulated floor ---
+
+
+def approach_in(world: DrivingWorld, clock: FakeClock, config: ApproachConfig) -> ApproachOutcome:
+    drive = DriveController(world.motors, clock, DriveConfig(max_speed=0.5))
+    approach = ApproachToy(drive, world, clock, config, "toy_animal")
+    while approach.status.outcome is None:
+        clock.advance(TICK_S)
+        drive.tick()
+        approach.step()
+    assert world.motors.current.is_stopped
+    assert not world.reversed
+    outcome = approach.status.outcome
+    assert outcome is not None
+    return outcome
+
+
+@pytest.mark.parametrize("cm_s_at_full", [20.0, 40.0])
+@pytest.mark.parametrize(("distance_cm", "bearing_deg"), [(60.0, 0.0), (100.0, 8.0), (40.0, -8.0)])
+def test_defaults_reach_the_grasp_position_on_the_measured_camera(
+    cm_s_at_full: float, distance_cm: float, bearing_deg: float
+) -> None:
+    clock = FakeClock(100.0)
+    world = DrivingWorld(
+        clock, FakeMotorDriver(), distance_cm, bearing_deg, cm_s_at_full=cm_s_at_full
+    )
+    config = ApproachConfig(target_x=STRAIGHT_X)
+    assert approach_in(world, clock, config) is ApproachOutcome.REACHED
+    assert world.distance_cm() == pytest.approx(15.0, abs=2.0)
+    assert abs(world.bearing_deg()) < 5.0
+
+
+def test_tracks_that_cannot_move_stop_as_stalled() -> None:
+    clock = FakeClock(100.0)
+    world = DrivingWorld(clock, FakeMotorDriver(), 60.0, dead_power=0.6)
+    outcome = approach_in(world, clock, ApproachConfig(target_x=STRAIGHT_X))
+    assert outcome is ApproachOutcome.STALLED
+    assert world.driven_cm == 0.0
+
+
+def test_too_fast_a_floor_still_ends_stopped_and_never_reverses() -> None:
+    # 32 cm/s cruising: ~2 cm per frame, more than the grasp zone's depth.
+    clock = FakeClock(100.0)
+    world = DrivingWorld(clock, FakeMotorDriver(), 100.0, 8.0, cm_s_at_full=80.0)
+    outcome = approach_in(world, clock, ApproachConfig(target_x=STRAIGHT_X))
+    assert outcome in {ApproachOutcome.REACHED, ApproachOutcome.OVERSHOT}
+    assert world.distance_cm() > 10.0

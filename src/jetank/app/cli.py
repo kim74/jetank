@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from jetank.app.analyze_command import cmd_analyze
+from jetank.app.approach_command import cmd_approach
 from jetank.app.arm_commands import cmd_arm_status, cmd_poses
 from jetank.app.cli_parser import build_parser
 from jetank.app.dataset_commands import cmd_build_dataset, cmd_export_scenes
@@ -201,6 +202,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "face":
             pose = None if args.pose == "none" else args.pose
             return cmd_face(settings, args.label, pose, args.repeat)
+        if args.command == "approach":
+            pose = None if args.pose == "none" else args.pose
+            return cmd_approach(settings, args.label, pose, args.repeat)
         if args.command == "dataset":
             return cmd_build_dataset(settings, args.scenes, args.labelling, args.to)
         if args.command == "scenes" and args.action == "review":
