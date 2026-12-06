@@ -213,3 +213,20 @@ def test_calibrate_on_an_arc_records_the_forward_command(
 def test_an_impossible_forward_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["face", "--forward", "-0.2", "--label", "toy_animal"]) == 1
     assert "invalid --forward" in capsys.readouterr().err
+
+
+def test_results_record_the_limit_the_turn_ran_under(
+    tmp_path: Path, spinning_robot: SpinningWorld
+) -> None:
+    config = toy_model_config(tmp_path).parent / "turn.yaml"
+    config.write_text(
+        toy_model_config(tmp_path)
+        .read_text(encoding="utf-8")
+        .replace("drive: {max_speed: 0.5}", "drive: {max_speed: 0.5, max_turn_speed: 0.7}"),
+        encoding="utf-8",
+    )
+    argv = ["--config", str(config), "face", "--calibrate", "--pose", "none"]
+    assert main([*argv, "--directory", str(tmp_path / "spot")]) == 0
+    assert {r.max_speed for r in turn_rate_log(tmp_path / "spot").load_all()} == {0.7}
+    assert main([*argv, "--forward", "0.3", "--directory", str(tmp_path / "arc")]) == 0
+    assert {r.max_speed for r in turn_rate_log(tmp_path / "arc").load_all()} == {0.5}

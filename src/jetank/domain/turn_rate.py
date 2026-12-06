@@ -108,7 +108,8 @@ class TurnRateResult(BaseModel):
         direction: Which way the robot turned.
         turn_command: The ``angular`` command's size, ``0..1``, before ``max_speed``.
         forward: Forward command added to the turn; 0 = in place, more = a forward arc.
-        max_speed: ``drive.max_speed`` at the time; the tracks got ``turn_command * max_speed``.
+        max_speed: The drive limit the turn ran under: ``drive.max_turn_speed`` when turning
+            on the spot (if set), else ``drive.max_speed``.
         period_s: Time for one full turn.
     """
 

@@ -18,6 +18,7 @@ from jetank.config.settings import (
     unknown_environment_variables,
 )
 from jetank.domain.detection import Response
+from jetank.domain.models import TrackSpeeds
 from jetank.errors import ConfigurationError
 
 if TYPE_CHECKING:
@@ -320,3 +321,26 @@ def test_scene_time_limit_must_cover_one_period(tmp_path: Path) -> None:
     text = "scenes:\n  auto_period_s: 10\n  auto_limit_s: 5\n"
     with pytest.raises(ConfigurationError, match="auto_limit_s"):
         load_settings(write(tmp_path, text))
+
+
+SPIN = TrackSpeeds(left=-1.0, right=1.0)
+ARC = TrackSpeeds(left=0.5, right=1.0)
+
+
+def test_without_a_turn_limit_spinning_uses_max_speed() -> None:
+    config = DriveConfig(max_speed=0.5)
+    assert config.limit_for(SPIN) == 0.5
+    assert config.limit_for(ARC) == 0.5
+
+
+def test_the_turn_limit_applies_to_spinning_only() -> None:
+    config = DriveConfig(max_speed=0.5, max_turn_speed=0.7)
+    assert config.limit_for(SPIN) == 0.7
+    assert config.limit_for(ARC) == 0.5
+    assert config.limit_for(TrackSpeeds(left=0.5, right=0.5)) == 0.5
+
+
+@pytest.mark.parametrize("value", [0.0, 1.1])
+def test_the_turn_limit_is_a_power_fraction(value: float) -> None:
+    with pytest.raises(ValidationError):
+        DriveConfig(max_turn_speed=value)

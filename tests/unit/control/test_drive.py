@@ -128,3 +128,26 @@ def test_failed_emergency_stop_is_logged_not_masking(
     with pytest.raises(HardwareError, match="bus gone"):
         drive.command(DriveCommand(linear=0.5))
     assert "failed to stop motors" in caplog.text
+
+
+def test_turning_on_the_spot_uses_the_turn_limit(motors: FakeMotorDriver, clock: FakeClock) -> None:
+    drive = DriveController(motors, clock, DriveConfig(max_speed=0.5, max_turn_speed=0.7))
+    sent = drive.command(DriveCommand(angular=1.0))
+    assert (sent.left, sent.right) == (pytest.approx(-0.7), pytest.approx(0.7))
+    arc = drive.command(DriveCommand(linear=1.0, angular=1.0))  # pivot: max_speed
+    assert max(arc.left, arc.right) == pytest.approx(0.5)
+    straight = drive.command(DriveCommand(linear=1.0))
+    assert straight.left == pytest.approx(0.5)
+
+
+@given(
+    linear=st.floats(-1.0, 1.0),
+    angular=st.floats(-1.0, 1.0),
+)
+def test_only_a_spin_may_exceed_max_speed(linear: float, angular: float) -> None:
+    drive = DriveController(
+        FakeMotorDriver(), FakeClock(0.0), DriveConfig(max_speed=0.5, max_turn_speed=0.8)
+    )
+    sent = drive.command(DriveCommand(linear=linear, angular=angular))
+    peak = max(abs(sent.left), abs(sent.right))
+    assert peak <= (0.8 if sent.is_spin else 0.5) + 1e-9

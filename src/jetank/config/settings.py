@@ -36,6 +36,8 @@ from jetank.errors import ConfigurationError
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
+    from jetank.domain.models import TrackSpeeds
+
 logger = logging.getLogger(__name__)
 
 ENV_PREFIX: Final = "JETANK_"
@@ -115,13 +117,25 @@ class DriveConfig(BaseModel):
 
     Attributes:
         max_speed: Fraction of full motor power that a full-scale command maps to.
+        max_turn_speed: The same, for turning on the spot only (tracks equally fast in
+            opposite directions); ``None`` = ``max_speed``. Turning on the spot does not
+            move the robot toward anything, and on carpet it needs more force than
+            ``max_speed`` 0.5 reliably gives (stalled at times, 2026-12-06). Anything with a
+            forward or backward part, arcs included, stays under ``max_speed``.
         watchdog_timeout_s: Motors stop if no command arrives within this time.
     """
 
     model_config = _SECTION
 
     max_speed: float = Field(default=0.5, gt=0.0, le=1.0)
+    max_turn_speed: float | None = Field(default=None, gt=0.0, le=1.0)
     watchdog_timeout_s: float = Field(default=0.5, gt=0.0, le=10.0)
+
+    def limit_for(self, speeds: TrackSpeeds) -> float:
+        """The power limit that applies to ``speeds``: the turn limit when spinning."""
+        if speeds.is_spin and self.max_turn_speed is not None:
+            return self.max_turn_speed
+        return self.max_speed
 
 
 class TeleopConfig(BaseModel):

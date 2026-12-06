@@ -12,6 +12,8 @@ motors:
 
 drive:
   max_speed: 0.5          # fraction of full motor power for a full-scale command
+  max_turn_speed: 0.7     # same, for turning on the spot only (carpet needs it); arcs and
+                          # driving stay under max_speed. Leave out to use max_speed
   watchdog_timeout_s: 0.5 # motors stop if no command arrives within this time
 
 teleop:                   # `jetank teleop`: remote-control page at http://<robot>.local:8080/

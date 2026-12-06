@@ -16,6 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 UnitSpeed = Annotated[float, Field(ge=-1.0, le=1.0, allow_inf_nan=False)]
 
 _VALUE_OBJECT: Final = ConfigDict(frozen=True, extra="forbid")
+#: Largest ``|left + right|`` that still counts as turning on the spot (float rounding only).
+_SPIN_TOLERANCE: Final = 1e-9
 
 
 class TrackSpeeds(BaseModel):
@@ -34,6 +36,14 @@ class TrackSpeeds(BaseModel):
     @property
     def is_stopped(self) -> bool:
         return self.left == 0.0 and self.right == 0.0
+
+    @property
+    def is_spin(self) -> bool:
+        """True when the tracks run equally fast in opposite directions: turning on the spot.
+
+        Any forward or backward part (an arc, a pivot, driving) makes this False.
+        """
+        return not self.is_stopped and abs(self.left + self.right) <= _SPIN_TOLERANCE
 
     def scaled(self, factor: float) -> TrackSpeeds:
         """Return the speeds multiplied by ``factor`` (must be within [0, 1])."""

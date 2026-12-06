@@ -31,6 +31,8 @@ from jetank.control.turn_rate import (
     CalibrationStatus,
     TurnRateCalibration,
 )
+from jetank.domain.kinematics import mix
+from jetank.domain.models import DriveCommand
 from jetank.domain.turn_rate import TurnDirection, TurnRateResult
 from jetank.drivers.json_lines_log import JsonLinesLog
 from jetank.drivers.system_clock import SystemClock
@@ -129,7 +131,7 @@ def cmd_calibrate_turn(settings: JetankSettings, options: TurnRateOptions) -> in
                         direction=direction,
                         turn_command=config.turn_speed,
                         forward=settings.facing.turn_forward,
-                        max_speed=settings.drive.max_speed,
+                        max_speed=power_limit(settings, config.turn_speed),
                         period_s=status.period_s,
                     )
                     log.append(result)
@@ -141,6 +143,12 @@ def cmd_calibrate_turn(settings: JetankSettings, options: TurnRateOptions) -> in
     for line in format_results(results):
         print(line)
     return 0 if len(results) == len(TurnDirection) else 2
+
+
+def power_limit(settings: JetankSettings, turn_speed: float) -> float:
+    """The drive limit the calibration's turn runs under: ``max_turn_speed`` on the spot."""
+    command = DriveCommand(linear=settings.facing.turn_forward, angular=turn_speed)
+    return settings.drive.limit_for(mix(command))
 
 
 def wait_for_toy(

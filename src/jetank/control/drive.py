@@ -27,7 +27,8 @@ logger = logging.getLogger(__name__)
 class DriveController:
     """Safe front end to a :class:`~jetank.interfaces.MotorDriver`.
 
-    Every command is scaled by ``config.max_speed``. The caller must invoke :meth:`tick`
+    Every command is scaled by ``config.max_speed``, or by ``config.max_turn_speed`` when it
+    turns on the spot (see :meth:`DriveConfig.limit_for`). The caller must invoke :meth:`tick`
     periodically (well within ``config.watchdog_timeout_s``); if the last non-zero command
     is older than the timeout, the motors are stopped. The controller does not own the
     motor driver and never closes it.
@@ -66,7 +67,7 @@ class DriveController:
 
     def set_tracks(self, speeds: TrackSpeeds) -> TrackSpeeds:
         """Apply track speeds directly. Returns the speeds actually sent (after limiting)."""
-        limited = speeds.scaled(self._config.max_speed)
+        limited = speeds.scaled(self._config.limit_for(speeds))
         with self._lock:
             try:
                 self._motors.set_speeds(limited)
