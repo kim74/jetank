@@ -7,7 +7,8 @@ Holds the arm in the ``search`` pose and needs one toy in view. The robot turns 
 the toy has come round once, then right the same way, which also unwinds a power cable.
 Each measured turn is printed and appended to ``<directory>/turn_rate.jsonl``.
 
-Moves the tracks (a full turn or two each way, never forward): keep the area around the
+Moves the tracks: a full turn or two each way, in place or, with ``facing.turn_forward``
+(``--forward``), on a forward circle that ends back near the start. Keep the area around the
 robot clear. On exit, and on Ctrl-C or SIGTERM/SIGHUP, the motors stop first.
 """
 
@@ -109,6 +110,7 @@ def cmd_calibrate_turn(settings: JetankSettings, options: TurnRateOptions) -> in
                     settings.facing.target_x,
                     label,
                     direction,
+                    settings.facing.turn_forward,
                 )
                 print(f"turning {direction.value} until the toy comes round ...")
                 status = run_until_done(
@@ -126,6 +128,7 @@ def cmd_calibrate_turn(settings: JetankSettings, options: TurnRateOptions) -> in
                         note=options.note,
                         direction=direction,
                         turn_command=config.turn_speed,
+                        forward=settings.facing.turn_forward,
                         max_speed=settings.drive.max_speed,
                         period_s=status.period_s,
                     )
@@ -176,10 +179,10 @@ def format_results(results: list[TurnRateResult]) -> list[str]:
     """A table of the measured turns, or a single line if there are none."""
     if not results:
         return ["no turn measured"]
-    lines = ["direction  command  track power  s/turn   deg/s"]
+    lines = ["direction  command  forward  track power  s/turn   deg/s"]
     for result in results:
         lines.append(
-            f"{result.direction.value:<9}  {result.turn_command:7.2f}  "
+            f"{result.direction.value:<9}  {result.turn_command:7.2f}  {result.forward:7.2f}  "
             f"{result.track_power:11.2f}  {result.period_s:6.2f}  {result.rate_dps:6.1f}"
         )
     return lines

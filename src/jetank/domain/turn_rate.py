@@ -107,6 +107,7 @@ class TurnRateResult(BaseModel):
         note: Free text, e.g. the floor (``carpet``, ``hard floor``) or ``on cable``.
         direction: Which way the robot turned.
         turn_command: The ``angular`` command's size, ``0..1``, before ``max_speed``.
+        forward: Forward command added to the turn; 0 = in place, more = a forward arc.
         max_speed: ``drive.max_speed`` at the time; the tracks got ``turn_command * max_speed``.
         period_s: Time for one full turn.
     """
@@ -117,12 +118,16 @@ class TurnRateResult(BaseModel):
     note: str = ""
     direction: TurnDirection
     turn_command: float = Field(gt=0.0, le=1.0)
+    forward: float = Field(default=0.0, ge=0.0, le=1.0)
     max_speed: float = Field(gt=0.0, le=1.0)
     period_s: float = Field(gt=0.0)
 
     @property
     def track_power(self) -> float:
-        """Fraction of full motor power each track got: ``turn_command * max_speed``."""
+        """Fraction of full motor power of the turn part: ``turn_command * max_speed``.
+
+        On an arc the outer track gets more and the inner less (see ``forward``).
+        """
         return self.turn_command * self.max_speed
 
     @property

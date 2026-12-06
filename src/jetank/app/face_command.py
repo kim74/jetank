@@ -8,7 +8,8 @@ turns toward the nearest confirmed toy in short pulses (see
 :mod:`jetank.control.facing`). With ``--repeat`` it waits for Enter and faces again, so a toy
 can be moved and tried from several sides.
 
-Moves the tracks (turning in place only, never forward): first test with the tracks lifted.
+Moves the tracks: turning in place, or with ``facing.turn_forward`` (``--forward``) on a
+forward arc, which moves the robot. First test with the tracks lifted; clear the area.
 On exit, and on Ctrl-C or SIGTERM/SIGHUP, the motors stop first, then the arm parks, then
 perception and the camera stop.
 """
@@ -20,11 +21,15 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+
 from jetank.app.behaviour_runner import run_until_done
 from jetank.app.standing_rig import arm_pose, open_turning_rig, target_label
+from jetank.config.facing import FacingConfig
 from jetank.control.facing import FaceTarget, FacingPhase, FacingStatus
 from jetank.domain.facing import FacingOutcome
 from jetank.drivers.system_clock import SystemClock
+from jetank.errors import JetankError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -64,6 +69,21 @@ def cmd_face(
             logger.info("face stopped: %s", exc or "Ctrl-C")
             return 2
     return 0 if outcome is FacingOutcome.CENTRED else 2
+
+
+def with_turn_forward(settings: JetankSettings, forward: float) -> JetankSettings:
+    """``settings`` with ``facing.turn_forward`` replaced, validated.
+
+    Raises:
+        JetankError: ``forward`` is outside ``0..1``.
+    """
+    try:
+        facing = FacingConfig.model_validate(
+            {**settings.facing.model_dump(), "turn_forward": forward}
+        )
+    except ValidationError as exc:
+        raise JetankError(f"invalid --forward {forward:g}: {exc}") from exc
+    return settings.model_copy(update={"facing": facing})
 
 
 def run_facing(

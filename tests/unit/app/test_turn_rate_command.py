@@ -48,7 +48,7 @@ def test_format_results() -> None:
     assert format_results([]) == ["no turn measured"]
     header, left = format_results([result(TurnDirection.LEFT, 7.2)])
     assert "deg/s" in header
-    assert left.split() == ["left", "0.60", "0.30", "7.20", "50.0"]
+    assert left.split() == ["left", "0.60", "0.00", "0.30", "7.20", "50.0"]
 
 
 def test_results_round_trip_through_the_log(tmp_path: Path) -> None:
@@ -199,3 +199,17 @@ def test_calibrate_on_fakes_without_a_toy_refuses_to_turn(
 def test_calibrate_rejects_an_impossible_speed(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["face", "--calibrate", "--speed", "1.5", "--label", "toy_animal"]) == 1
     assert "invalid calibration options" in capsys.readouterr().err
+
+
+def test_calibrate_on_an_arc_records_the_forward_command(
+    tmp_path: Path, spinning_robot: SpinningWorld
+) -> None:
+    argv = ["--config", str(toy_model_config(tmp_path)), "face", "--calibrate", "--pose", "none"]
+    assert main([*argv, "--forward", "0.6", "--directory", str(tmp_path)]) == 0
+    assert [r.forward for r in turn_rate_log(tmp_path).load_all()] == [0.6, 0.6]
+    assert spinning_robot.motors.current.is_stopped
+
+
+def test_an_impossible_forward_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["face", "--forward", "-0.2", "--label", "toy_animal"]) == 1
+    assert "invalid --forward" in capsys.readouterr().err

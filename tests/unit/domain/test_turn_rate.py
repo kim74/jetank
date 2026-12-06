@@ -72,7 +72,7 @@ def test_no_crossing(before: Sighting, after: Sighting, direction: TurnDirection
     x0=st.floats(0.0, 0.449),
     x1=st.floats(0.45, 1.0),
     t0=st.floats(0.0, 100.0),
-    gap=st.floats(0.001, 0.3),
+    gap=st.floats(0.001, 0.29),  # strictly inside max_gap_s: 1.3 - 1.0 > 0.3 in floats
 )
 def test_a_crossing_lies_between_the_two_frames(
     x0: float, x1: float, t0: float, gap: float
@@ -119,3 +119,11 @@ def test_calibration_config_is_part_of_facing() -> None:
     config = FacingConfig.model_validate({"calibration": {"turn_speed": 0.8}})
     assert config.calibration.turn_speed == 0.8
     assert FacingConfig().calibration == TurnCalibrationConfig()
+
+
+def test_results_written_before_arcs_still_load() -> None:
+    line = (
+        '{"recorded_at":"2026-12-06T13:00:54+01:00","note":"","direction":"left",'
+        '"turn_command":0.6,"max_speed":0.5,"period_s":30.95}'
+    )
+    assert TurnRateResult.model_validate_json(line).forward == 0.0

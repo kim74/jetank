@@ -86,6 +86,9 @@ class TurnRateCalibration:
         target_x: Image position that counts as straight ahead (``facing.target_x``).
         label: Detection label of the toy, e.g. ``toy_animal``.
         direction: Which way to turn.
+        forward: Forward command added to the turn (``facing.turn_forward``); 0 turns in
+            place. On an arc the robot drives a circle and is back at the same spot and
+            heading after one revolution, so the timing stays valid.
     """
 
     def __init__(
@@ -97,6 +100,7 @@ class TurnRateCalibration:
         target_x: float,
         label: str,
         direction: TurnDirection,
+        forward: float = 0.0,
     ) -> None:
         self._drive = drive
         self._perception = perception
@@ -105,7 +109,7 @@ class TurnRateCalibration:
         self._target_x = target_x
         self._label = label
         self._direction = direction
-        self._command = DriveCommand(angular=direction.sign * config.turn_speed)
+        self._command = DriveCommand(linear=forward, angular=direction.sign * config.turn_speed)
         self._started_s = clock.monotonic()
         self._last: Sighting | None = None
         self._last_frame_s: float | None = None

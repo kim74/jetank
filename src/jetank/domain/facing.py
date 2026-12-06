@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from jetank.domain.models import DriveCommand
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -44,17 +46,24 @@ class FacingOutcome(str, Enum):
 
 
 class TurnPulse(BaseModel):
-    """One turn in place: command and duration.
+    """One turn, in place or on a forward arc: command and duration.
 
     Attributes:
         angular: Turn command, ``-1..1``; positive turns left.
+        linear: Forward command, ``0..1``; 0 turns in place.
         duration_s: How long to turn before stopping to look again.
     """
 
     model_config = _VALUE_OBJECT
 
     angular: float = Field(ge=-1.0, le=1.0)
+    linear: float = Field(default=0.0, ge=0.0, le=1.0)
     duration_s: float = Field(gt=0.0)
+
+    @property
+    def command(self) -> DriveCommand:
+        """The drive command for this pulse."""
+        return DriveCommand(linear=self.linear, angular=self.angular)
 
 
 def offset_of(track: Track, target_x: float) -> float:
@@ -74,7 +83,11 @@ def pulse_for(offset: float, config: FacingConfig) -> TurnPulse | None:
     duration_s = min(
         config.max_pulse_s, max(config.min_pulse_s, abs(offset) * config.pulse_s_per_offset)
     )
-    return TurnPulse(angular=math.copysign(config.turn_speed, offset), duration_s=duration_s)
+    return TurnPulse(
+        angular=math.copysign(config.turn_speed, offset),
+        linear=config.turn_forward,
+        duration_s=duration_s,
+    )
 
 
 def pulse_progress(offset_before: float, offset_after: float, duration_s: float) -> float:

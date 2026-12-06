@@ -34,7 +34,6 @@ from jetank.domain.facing import (
     pulse_for,
     pulse_progress,
 )
-from jetank.domain.models import DriveCommand
 
 if TYPE_CHECKING:
     from jetank.config.facing import FacingConfig
@@ -189,7 +188,7 @@ class FaceTarget:
                 offset=self._status.offset,
                 duration_s=pulse.duration_s,
             )
-        self._drive.command(DriveCommand(angular=pulse.angular))
+        self._drive.command(pulse.command)
         self._status = self._status.model_copy(
             update={"phase": FacingPhase.TURNING, "pulses": self._status.pulses + 1}
         )
@@ -197,7 +196,7 @@ class FaceTarget:
 
     def _keep_turning(self, now: float) -> FacingStatus:
         if now < self._pulse_end_s and self._pulse is not None:
-            self._drive.command(DriveCommand(angular=self._pulse.angular))  # feeds the watchdog
+            self._drive.command(self._pulse.command)  # feeds the watchdog
             return self._status
         self._drive.stop()
         self._pulse = None

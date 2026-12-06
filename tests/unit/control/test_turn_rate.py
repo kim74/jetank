@@ -234,3 +234,19 @@ def test_a_toy_out_of_view_cannot_show_a_stall() -> None:
     rig = Rig()
     status = rig.run(rig.calibrate(FakePerceptionFeed()))
     assert status.outcome is CalibrationOutcome.TIMED_OUT
+
+
+@pytest.mark.parametrize("direction", list(TurnDirection))
+def test_an_arc_measures_the_turn_and_never_reverses_a_track(direction: TurnDirection) -> None:
+    rig = Rig()
+    world = SpinningWorld(rig.clock, rig.motors, dps_at_full=200.0)
+    calibration = TurnRateCalibration(
+        rig.drive, world, rig.clock, CONFIG, TARGET_X, "toy_animal", direction, forward=0.5
+    )
+    speeds = rig.motors.current
+    assert min(speeds.left, speeds.right) == pytest.approx(0.0)  # pivot on the inner track
+    assert (speeds.right - speeds.left) * direction.sign > 0
+    status = rig.run(calibration)
+    assert status.outcome is CalibrationOutcome.MEASURED
+    # Turn part: (right - left) / 2 = 0.5 of full power at 200 deg/s: 100 deg/s.
+    assert status.period_s == pytest.approx(3.6, abs=0.01)

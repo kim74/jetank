@@ -126,6 +126,8 @@ facing:                   # M2 `jetank face`: turn in place until a toy is strai
   target_x: 0.45          # where a straight-ahead toy appears (0.41-0.49 measured 2026-12-06)
   dead_band: 0.04         # centred within target_x +- this
   turn_speed: 0.6         # turn command during a pulse (scaled by drive.max_speed)
+  turn_forward: 0.0       # forward part of every turn: 0 = in place (hard floor); = turn_speed
+                          # pivots on the inner track; more = gentle arc (carpet). MOVES THE ROBOT
   pulse_s_per_offset: 7.0 # pulse s per unit offset: ~70 % of a full correction (10 s measured)
   min_pulse_s: 0.05
   max_pulse_s: 1.5        # caps one pulse (~17 deg at 11.7 deg/s), so it cannot overshoot far

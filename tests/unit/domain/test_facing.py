@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from jetank.config.facing import FacingConfig
 from jetank.domain.detection import BoundingBox, Track
 from jetank.domain.facing import choose_target, offset_of, pulse_for, pulse_progress
+from jetank.domain.kinematics import mix
 
 CONFIG = FacingConfig(
     target_x=0.5, dead_band=0.04, turn_speed=0.6, pulse_s_per_offset=1.0, max_pulse_s=0.3
@@ -122,3 +123,42 @@ def test_pulse_progress_is_mirror_symmetric(before: float, moved: float, duratio
     progress = pulse_progress(before, after, duration_s)
     assert progress == pytest.approx(moved / duration_s)
     assert pulse_progress(-before, -after, duration_s) == pytest.approx(progress)
+
+
+def test_pulses_turn_in_place_by_default() -> None:
+    pulse = pulse_for(0.2, FacingConfig())
+    assert pulse is not None
+    assert pulse.linear == 0.0
+    assert pulse.command.linear == 0.0
+
+
+@pytest.mark.parametrize("offset", [0.2, -0.2])
+def test_a_pivot_holds_the_inner_track_and_never_reverses(offset: float) -> None:
+    config = FacingConfig(turn_speed=0.6, turn_forward=0.6)
+    pulse = pulse_for(offset, config)
+    assert pulse is not None
+    speeds = mix(pulse.command)
+    inner, outer = (speeds.left, speeds.right) if offset > 0 else (speeds.right, speeds.left)
+    assert inner == pytest.approx(0.0)
+    assert outer > 0.0
+
+
+@given(
+    offset=st.floats(0.05, 0.5) | st.floats(-0.5, -0.05),
+    turn=st.floats(0.1, 1.0),
+    forward=st.floats(0.0, 1.0),
+)
+def test_with_enough_forward_no_track_runs_backwards(
+    offset: float, turn: float, forward: float
+) -> None:
+    pulse = pulse_for(offset, FacingConfig(turn_speed=turn, turn_forward=forward))
+    assert pulse is not None
+    speeds = mix(pulse.command)
+    assert (speeds.right - speeds.left) * offset > 0  # still turns toward the toy
+    if forward >= turn:
+        assert min(speeds.left, speeds.right) >= -1e-9
+
+
+def test_turn_forward_is_forward_only() -> None:
+    with pytest.raises(ValidationError):
+        FacingConfig(turn_forward=-0.1)

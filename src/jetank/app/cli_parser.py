@@ -174,6 +174,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     face.add_argument("--repeat", action="store_true", help="after each attempt, Enter faces again")
     face.add_argument(
+        "--forward",
+        type=float,
+        help="forward command 0-1 added to every turn (default: facing.turn_forward): 0 turns "
+        "in place, the turn command pivots on the inner track, more drives an arc; MOVES "
+        "THE ROBOT FORWARD: clear the area",
+    )
+    face.add_argument(
         "--calibrate",
         action="store_true",
         help="instead: measure the turn rate, one full turn left and one right, with a toy "

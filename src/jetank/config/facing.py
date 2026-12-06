@@ -56,8 +56,12 @@ class FacingConfig(BaseModel):
         target_x: Where a toy that is straight ahead of the gripper appears. Measured
             2026-12-06: 0.41-0.49 with the arm in the search pose.
         dead_band: The toy counts as centred within ``target_x +- dead_band``.
-        turn_speed: Turn command during a pulse, before ``drive.max_speed`` scales it; high
-            enough that the tracks actually start turning on carpet.
+        turn_speed: Turn command during a pulse, before ``drive.max_speed`` scales it.
+        turn_forward: Forward command added to every turn (facing and calibration), ``0..1``:
+            0 turns in place; equal to the turn command pivots on the inner track; more
+            drives a gentle arc. On carpet the robot cannot turn in place (stalled at track
+            power 0.3 and 0.5, 2026-12-06), and an arc scrubs the tracks less. Forward only:
+            the camera cannot see behind the robot. An arc moves the robot, so clear the area.
         pulse_s_per_offset: Pulse length per unit of horizontal offset, in seconds. Measured
             2026-12-06 on hard floor at ``turn_speed`` 0.6 x ``max_speed`` 0.5: one second
             moves the toy 0.10 of the image width, so 10 s would correct fully; 7 s corrects
@@ -82,6 +86,7 @@ class FacingConfig(BaseModel):
     target_x: float = Field(default=0.5, ge=0.1, le=0.9)
     dead_band: float = Field(default=0.04, gt=0.0, le=0.2)
     turn_speed: float = Field(default=0.6, gt=0.0, le=1.0)
+    turn_forward: float = Field(default=0.0, ge=0.0, le=1.0)
     pulse_s_per_offset: float = Field(default=7.0, gt=0.0, le=20.0)
     min_pulse_s: float = Field(default=0.05, gt=0.0, le=1.0)
     max_pulse_s: float = Field(default=1.5, gt=0.0, le=3.0)

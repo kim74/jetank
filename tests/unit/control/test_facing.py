@@ -338,3 +338,22 @@ def test_another_toy_after_a_pulse_is_not_a_stall() -> None:
     status = rig.facing.step()
     assert status.outcome is None
     assert status.track_id == 2
+
+
+def test_on_a_pivot_the_robot_still_centres_and_never_reverses() -> None:
+    clock = FakeClock(100.0)
+    motors = FakeMotorDriver()
+    drive = DriveController(motors, clock, DriveConfig(max_speed=0.5))
+    world = SpinningWorld(clock, motors, dps_at_full=0.10 / 0.3 * FOV_DEG, toy_bearing_deg=-25.0)
+    config = FacingConfig(target_x=0.45, turn_forward=0.6)
+    facing = FaceTarget(drive, world, clock, config, "toy_animal")
+    lowest = 0.0
+    for _ in range(2000):
+        clock.advance(TICK_S)
+        drive.tick()
+        status = facing.step()
+        lowest = min(lowest, motors.current.left, motors.current.right)
+        if status.outcome is not None:
+            break
+    assert status.outcome is FacingOutcome.CENTRED
+    assert lowest >= 0.0
