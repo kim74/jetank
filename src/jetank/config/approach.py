@@ -21,16 +21,16 @@ class ApproachConfig(BaseModel):
     Measured 2026-12-06 (`jetank measure`, search pose, carpet): top edge 0.51 at 30 cm, 0.55
     at 25, 0.59 at 20, 0.67 at 15, 0.73 at 10; box centre x 0.42-0.47. The top edge fits
     ``0.35 + 4.8 / distance_cm`` from 15 to 30 cm: ~0.028 per cm at 13 cm, but only ~0.0005
-    per cm at 1 m. Grasp check by hand (2026-12-06): stopped at 15 cm the taught ``grasp``
-    pose closed in front of the toy, so the grasp position is ~13 cm (top edge ~0.69-0.72:
-    the readings and the fit differ there); the toy was still between the jaws at x +0.057.
+    per cm at 1 m. Grasp checks by hand (2026-12-06): 15 cm (0.67) is the right distance;
+    0.6875 and 0.705 brought the robot too close. Whether a grasp holds depends more on how the
+    toy lies than on the last centimetre. The toy was still between the jaws at x +0.057.
 
     Attributes:
         target_x: Where the toy's box centre is steered to, and must be at the end.
         x_tolerance: The toy is aligned within ``target_x +- x_tolerance``.
-        stop_top: Top edge of the box with the toy in the grasp position (~13 cm).
+        stop_top: Top edge of the box with the toy in the grasp position (15 cm).
         top_tolerance: The toy is in the grasp zone within ``stop_top +- top_tolerance``
-            (~0.028 per cm near the grasp position: +-0.025 is ~+-0.9 cm). The robot stops
+            (~0.02 per cm near the grasp position: +-0.025 is ~+-1.2 cm). The robot stops
             as soon as the top edge reaches ``stop_top - top_tolerance``; it coasts and the
             camera lags a little.
         cruise_speed: Forward command far from the toy, before the drive limit scales it.
@@ -70,7 +70,7 @@ class ApproachConfig(BaseModel):
 
     target_x: float = Field(default=0.43, ge=0.1, le=0.9)
     x_tolerance: float = Field(default=0.08, gt=0.0, le=0.3)
-    stop_top: float = Field(default=0.705, ge=0.2, le=0.95)
+    stop_top: float = Field(default=0.67, ge=0.2, le=0.95)
     top_tolerance: float = Field(default=0.025, gt=0.0, le=0.2)
     cruise_speed: float = Field(default=1.0, gt=0.0, le=1.0)
     slow_speed: float = Field(default=0.5, gt=0.0, le=1.0)
