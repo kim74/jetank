@@ -71,6 +71,12 @@
   .joints kbd { font: 600 12px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; }
   .joints .pos { font-variant-numeric: tabular-nums; text-align: right; }
   .joints .held { color: var(--accent); }
+  .poses { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .poses button {
+    font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  }
+  .poses button:disabled { opacity: 0.45; cursor: default; }
   .teach { display: grid; gap: 10px; border: 1px solid var(--line); }
   .teach h2 { font-size: 15px; margin: 0; display: flex; justify-content: space-between; }
   .teach .row { display: grid; grid-template-columns: 6.5em 1fr; gap: 6px 10px; align-items: center; font-size: 14px; }
@@ -171,6 +177,7 @@
       <span id="jointelbow">Elbow</span><span><kbd>K</kbd> fold · <kbd>L</kbd> extend</span><span id="poselbow" class="pos">limp</span>
       <span id="jointcamera_tilt">Camera</span><span><kbd>U</kbd> up · <kbd>N</kbd> down</span><span id="poscamera_tilt" class="pos">limp</span>
     </div>
+    <div id="armPoses" class="poses" title="move the arm to a taught pose (arm.poses)"></div>
   </section>
 
   <fieldset id="teachPanel" class="panel teach" disabled>
@@ -314,6 +321,7 @@ function showStatus(status) {
   showTrack("R", status.speeds.right);
   showGripper(status.gripper, driver);
   showArm(status.arm, driver);
+  showPoses(status.poses, armEnabled);
   showServos(status, driver);
   showTeach(status, driver);
   showScenes(status, driver);
@@ -374,6 +382,21 @@ function showArm(arm, driver) {
     $("pos" + joint).textContent = target === undefined ? "limp" : String(target);
   }
   showHeldJoints();
+}
+let shownPoses = "";
+function showPoses(names, enabled) {
+  const box = $("armPoses");
+  if (names.join(",") !== shownPoses) {
+    shownPoses = names.join(",");
+    box.replaceChildren(...names.map((name) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = name.replaceAll("_", "-");
+      button.addEventListener("click", () => send({ type: "pose", name }));
+      return button;
+    }));
+  }
+  for (const button of box.children) button.disabled = !enabled;
 }
 function showHeldJoints() {
   const held = new Set([...armKeys].map((code) => ARM_KEYS[code].joint));

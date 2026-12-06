@@ -216,3 +216,10 @@ def test_packaged_page_has_scene_controls() -> None:
         assert element in page
     for message in ('type: "scene"', 'type: "pose"', 'type: "ping"', '"KeyP"'):
         assert message in page
+
+
+def test_packaged_page_has_a_button_per_arm_pose() -> None:
+    page = load_page().decode()
+    assert 'id="armPoses"' in page
+    assert "showPoses(status.poses" in page
+    assert 'send({ type: "pose", name })' in page
