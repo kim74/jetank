@@ -113,9 +113,21 @@ class PerceptionLoop:
             )
         )
 
-    def _fail(self, fault: PerceptionFault, detail: str) -> PerceptionSnapshot:
+    def halt(self, detail: str) -> PerceptionSnapshot:
+        """Publish that perception has stopped (shut down or crashed); offers no target.
+
+        Logged at info level: a crash is logged with its traceback by whoever caught it.
+
+        Args:
+            detail: Why, for the log and the page.
+        """
+        return self._fail(PerceptionFault.STOPPED, detail, logging.INFO)
+
+    def _fail(
+        self, fault: PerceptionFault, detail: str, level: int = logging.ERROR
+    ) -> PerceptionSnapshot:
         if not self._faulted or self._latest.fault is not fault:
-            logger.error("perception: %s: %s", fault.value, detail)
+            logger.log(level, "perception: %s: %s", fault.value, detail)
         self._faulted = True
         self._tracker.reset()
         latest = self._latest

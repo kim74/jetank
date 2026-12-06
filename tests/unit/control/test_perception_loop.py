@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pytest
 
@@ -179,3 +181,15 @@ def test_timeout_must_be_positive() -> None:
     rig = Rig([])
     with pytest.raises(ValueError, match="frame_timeout_s"):
         PerceptionLoop(rig.frames, rig.analyzer, rig.tracker, rig.clock, PerceptionConfig(), 0.0)
+
+
+def test_halt_publishes_stopped_without_targets(caplog: pytest.LogCaptureFixture) -> None:
+    rig = Rig([frame(10.0), frame(10.0)], analyses=2)
+    rig.loop.step()
+    rig.loop.step()
+    with caplog.at_level(logging.INFO):
+        halted = rig.loop.halt("perception shut down")
+    assert [r.levelno for r in caplog.records] == [logging.INFO]  # a normal shutdown
+    assert halted.fault is PerceptionFault.STOPPED
+    assert halted.fault_detail == "perception shut down"
+    assert rig.loop.snapshot().targets == ()

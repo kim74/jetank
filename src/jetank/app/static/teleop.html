@@ -105,6 +105,16 @@
   }
   #videoState:empty { display: none; }
   #videoState.bad { background: var(--stop); color: #fff; }
+  #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #perceptionState, #overlayToggle {
+    position: absolute; bottom: 8px; padding: 2px 8px; border-radius: 6px;
+    font-size: 13px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.6);
+    font-variant-numeric: tabular-nums;
+  }
+  #perceptionState { left: 8px; }
+  #perceptionState:empty { display: none; }
+  #perceptionState.bad { background: var(--stop); }
+  #overlayToggle { right: 8px; display: flex; align-items: center; gap: 4px; }
 </style>
 </head>
 <body>
@@ -113,7 +123,10 @@
 
   <section class="panel video">
     <img id="video" alt="live camera view">
+    <canvas id="overlay"></canvas>
     <span id="videoState">connecting…</span>
+    <span id="perceptionState"></span>
+    <label id="overlayToggle"><input type="checkbox" id="overlayOn" checked> boxes</label>
   </section>
 
   <section class="panel">
@@ -233,6 +246,9 @@
   <p class="hint">Drag the pad, or use W A S D / arrow keys. Space or STOP halts the robot.
     The robot also stops by itself if this page closes, is hidden, or loses the connection,
     and when the video freezes while it is moving.
+    Boxes (V): the toy detector's view, drawn over the video: green = floor, yellow box =
+    confirmed toy, dashed = seen but not yet confirmed. Bottom left shows its frame rate and
+    delay, or what is wrong. Saved scenes and poses never contain the drawing.
     Gripper: O opens, C closes, R releases (goes limp). Closing the page or losing the connection releases it.
     Arm: hold F/G, H/J, K/L or U/N (camera) to move a joint; it stops when the key is let go and keeps holding its pose.
     Teach: pose the arm and gripper around a toy, fill in the labels and press Take pose; the robot
@@ -559,6 +575,9 @@ window.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() === "z" && !e.repeat && !e.ctrlKey && !e.metaKey && !$("sleep").disabled) {
     e.preventDefault(); goToSleep(); return;
   }
+  if (e.code === "KeyV" && !e.repeat && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault(); $("overlayOn").checked = !$("overlayOn").checked; drawOverlay(); return;
+  }
   if (e.code === "KeyP" && !e.repeat && !e.ctrlKey && !e.metaKey && !$("sceneTake").disabled) {
     e.preventDefault(); takeScene(); return;
   }
@@ -618,8 +637,95 @@ setInterval(() => {
   if (wasMoving || armKeys.size) stopAll();
 }, 200);
 
+// Perception overlay: the camera model's tracks and floor as JSON on a third WebSocket, drawn
+// over the video here in the page only, so recorded images stay clean.
+const PERCEPTION_RECONNECT_MS = 3000;
+const FLOOR_RGBA = [40, 220, 90, 80];   // translucent green
+let perception = null;   // newest message from /perception, or null when not connected
+const floorCanvas = document.createElement("canvas");
+function connectPerception() {
+  const socket = new WebSocket(`ws://${location.host}/perception`);
+  socket.onmessage = (event) => { perception = JSON.parse(event.data); drawOverlay(); };
+  socket.onclose = () => {
+    perception = null;
+    drawOverlay();
+    setTimeout(connectPerception, PERCEPTION_RECONNECT_MS);
+  };
+}
+function showPerceptionState() {
+  const el = $("perceptionState");
+  if (!perception) { el.textContent = ""; return; }
+  if (perception.fault) {
+    el.textContent = "detector: " + perception.fault.replace(/_/g, " ");
+    el.title = perception.fault_detail;
+    el.className = "bad";
+  } else if (!perception.usable) {
+    el.textContent = "detector: no fresh result";
+    el.title = "";
+    el.className = "bad";
+  } else {
+    el.textContent = `${perception.fps.toFixed(1)} fps · ${Math.round(perception.age_ms)} ms`;
+    el.title = `capture to result ${Math.round(perception.latency_ms)} ms`;
+    el.className = "";
+  }
+}
+// Where the video picture sits inside the panel (object-fit: contain may leave bars).
+function pictureRect(width, height) {
+  const img = $("video");
+  if (!img.naturalWidth || !img.naturalHeight) return { x: 0, y: 0, w: width, h: height };
+  const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
+  const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+  return { x: (width - w) / 2, y: (height - h) / 2, w, h };
+}
+function drawFloor(ctx, floor, r) {
+  const bytes = atob(floor.bits);
+  floorCanvas.width = floor.columns;
+  floorCanvas.height = floor.rows;
+  const fctx = floorCanvas.getContext("2d");
+  const image = fctx.createImageData(floor.columns, floor.rows);
+  for (let i = 0; i < floor.rows * floor.columns; i++) {
+    if (bytes.charCodeAt(i >> 3) & (0x80 >> (i & 7))) image.data.set(FLOOR_RGBA, i * 4);
+  }
+  fctx.putImageData(image, 0, 0);
+  ctx.drawImage(floorCanvas, r.x, r.y, r.w, r.h);
+}
+function drawTrack(ctx, track, r) {
+  const [x1, y1, x2, y2] = track.box;
+  const x = r.x + x1 * r.w, y = r.y + y1 * r.h, w = (x2 - x1) * r.w, h = (y2 - y1) * r.h;
+  ctx.setLineDash(track.confirmed ? [] : [5, 4]);
+  ctx.lineWidth = track.confirmed ? 2.5 : 1.5;
+  ctx.strokeStyle = track.confirmed ? "#ffd400" : "rgba(255, 255, 255, 0.8)";
+  ctx.strokeRect(x, y, w, h);
+  if (!track.confirmed) return;
+  const text = `${track.label.replace(/_/g, " ")} ${Math.round(track.confidence * 100)}%`;
+  ctx.font = "600 12px system-ui, sans-serif";
+  const ty = y > 16 ? y - 4 : y + h + 13;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+  ctx.fillRect(x, ty - 12, ctx.measureText(text).width + 6, 16);
+  ctx.fillStyle = "#ffd400";
+  ctx.fillText(text, x + 3, ty);
+}
+function drawOverlay() {
+  showPerceptionState();
+  const canvas = $("overlay");
+  const ratio = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  if (!perception || !$("overlayOn").checked || perception.fault) return;
+  const r = pictureRect(width, height);
+  if (perception.floor) drawFloor(ctx, perception.floor, r);
+  for (const track of perception.tracks) drawTrack(ctx, track, r);
+}
+$("overlayOn").addEventListener("change", drawOverlay);
+window.addEventListener("resize", drawOverlay);
+
 connect();
 connectVideo();
+connectPerception();
 </script>
 </body>
 </html>

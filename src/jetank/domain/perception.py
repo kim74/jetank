@@ -108,6 +108,8 @@ class PerceptionFault(str, Enum):
     """No new frame arrived in time (e.g. a hung capture pipeline)."""
     ANALYZER_FAILED = "analyzer_failed"
     """The model could not be run on the newest frame."""
+    STOPPED = "stopped"
+    """Perception is not running: shut down, or its worker crashed."""
 
 
 class PerceptionSnapshot(BaseModel):

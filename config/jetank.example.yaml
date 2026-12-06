@@ -116,8 +116,11 @@ tracker:
   confirm_hits: 3         # frames an object must be seen before it counts
   max_age_s: 1.0
 
-perception:
+perception:               # the camera model running in teleop (boxes + floor over the video)
+  enabled: true
   max_age_s: 0.5          # older results are stale: no target to act on
+  max_fps: 15             # frames analysed per second at most
+  page_period_s: 0.1      # how often the page gets an update
 
 events:
   directory: events       # annotated snapshots + JSON records

@@ -5,7 +5,9 @@ Layer: app
 
 ``GET /`` returns the page; the page opens a WebSocket on ``/ws`` and exchanges the JSON
 messages defined in :mod:`jetank.domain.teleop`. A second WebSocket on ``/video`` carries the
-live camera picture as binary JPEG messages (only when a camera is available). All decisions
+live camera picture as binary JPEG messages (only when a camera is available), and a third on
+``/perception`` the camera model's results as JSON, which the page draws over the picture
+(only when perception runs). All decisions
 about who may drive live in :class:`~jetank.control.teleop.TeleopSession`; this module only
 moves bytes and runs the watchdog timer.
 """
@@ -30,6 +32,7 @@ from jetank.errors import HardwareError, ProtocolError, ServerError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from jetank.app.perception_stream import PerceptionStream
     from jetank.app.video_stream import VideoStream
     from jetank.config.settings import TeleopConfig
     from jetank.control.teleop import TeleopSession
@@ -39,6 +42,7 @@ logger = logging.getLogger(__name__)
 PAGE_PATHS = frozenset({"/", "/index.html"})
 WEBSOCKET_PATH = "/ws"
 VIDEO_PATH = "/video"
+PERCEPTION_PATH = "/perception"
 # How long shutdown waits for a client to acknowledge closing (the library default is 10 s).
 CLOSE_TIMEOUT_S = 1.0
 
@@ -56,6 +60,7 @@ class TeleopServer:
         config: Listen address and watchdog tick period.
         page: HTML returned for ``GET /``.
         video: Live camera stream served on ``/video``; ``None`` serves no video (404).
+        perception: Camera-model results served on ``/perception``; ``None`` serves 404.
     """
 
     def __init__(
@@ -64,11 +69,13 @@ class TeleopServer:
         config: TeleopConfig,
         page: bytes,
         video: VideoStream | None = None,
+        perception: PerceptionStream | None = None,
     ) -> None:
         self._session = session
         self._config = config
         self._page = page
         self._video = video
+        self._perception = perception
         self._client_ids = itertools.count(1)
         self._stop: asyncio.Event | None = None
         self._failure: HardwareError | None = None
@@ -142,6 +149,10 @@ class TeleopServer:
             if self._video.failed:
                 return connection.respond(503, "Camera failed\n")
             return None
+        if request.path == PERCEPTION_PATH:
+            if self._perception is None:
+                return connection.respond(404, "No perception\n")
+            return None
         if request.path in PAGE_PATHS:
             headers = Headers(
                 [
@@ -154,9 +165,11 @@ class TeleopServer:
         return connection.respond(404, "Not found\n")
 
     async def _handle_connection(self, connection: ServerConnection) -> None:
-        request = connection.request
-        if request is not None and request.path == VIDEO_PATH and self._video is not None:
+        path = None if connection.request is None else connection.request.path
+        if path == VIDEO_PATH and self._video is not None:
             await self._video.serve_viewer(connection)
+        elif path == PERCEPTION_PATH and self._perception is not None:
+            await self._perception.serve_viewer(connection)
         else:
             await self._handle_client(connection)
 

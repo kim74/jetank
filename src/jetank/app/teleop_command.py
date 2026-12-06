@@ -3,9 +3,10 @@
 
 Layer: app
 
-Every part except the motors is optional: without a display, servo bus or camera, teleop
-runs without what they provide (warning once). On exit the motors stop first, then the arm
-parks at home and goes limp, then the gripper goes limp, then the display is blanked.
+Every part except the motors is optional: without a display, servo bus, camera or camera
+model, teleop runs without what they provide (warning once). On exit the motors stop first,
+then the arm parks at home and goes limp, then the gripper goes limp, then perception and the
+camera stop, then the display is blanked.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from jetank.app.perception_wiring import open_optional_perception
 from jetank.app.signals import raise_on_termination_signals
 from jetank.app.status_display import close_display_quietly, run_status_display
 from jetank.app.teleop_server import TeleopServer, load_page
@@ -80,6 +82,9 @@ def cmd_teleop(settings: JetankSettings) -> int:
             stack.callback(close_display_quietly, display)
         frames = _open_optional_frames(settings, clock, stack)
         video = None if frames is None else _video(settings, frames, stack)
+        perception = (
+            None if frames is None else open_optional_perception(settings, frames, clock, stack)
+        )
         servos = _open_optional_servos(settings, stack)
         gripper, arm = (None, None) if servos is None else servos
         snapshot = None if frames is None else _fresh_frame(frames, clock, settings)
@@ -99,7 +104,7 @@ def cmd_teleop(settings: JetankSettings) -> int:
             poses=settings.arm.poses,
             scenes=scenes,
         )
-        server = TeleopServer(session, settings.teleop, load_page(), video)
+        server = TeleopServer(session, settings.teleop, load_page(), video, perception)
         reporter = None if display is None else status_reporter(settings, display, power)
         try:
             asyncio.run(_serve_teleop(server, announce, reporter, session, settings))
