@@ -19,7 +19,7 @@ from jetank.app.analyze_command import cmd_analyze
 from jetank.app.arm_commands import cmd_arm_status, cmd_poses
 from jetank.app.cli_parser import build_parser
 from jetank.app.dataset_commands import cmd_build_dataset, cmd_export_scenes
-from jetank.app.face_command import cmd_face, with_turn_forward
+from jetank.app.face_command import cmd_face, with_turn
 from jetank.app.measure_command import MeasureOptions, cmd_measure, cmd_measure_report
 from jetank.app.pose_review import cmd_review_poses
 from jetank.app.prelabel_command import cmd_prelabel
@@ -185,15 +185,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             except ValidationError as exc:
                 raise JetankError(f"invalid measure options: {exc}") from exc
             return cmd_measure(settings, options)
-        if args.command == "face" and args.forward is not None:
-            settings = with_turn_forward(settings, args.forward)
+        if args.command == "face":
+            settings = with_turn(settings, args.speed, args.forward)
         if args.command == "face" and args.calibrate:
             try:
                 turn_options = TurnRateOptions(
                     label=args.label,
                     pose=None if args.pose == "none" else args.pose,
                     note=args.note,
-                    turn_speed=args.speed,
                     directory=args.directory,
                 )
             except ValidationError as exc:

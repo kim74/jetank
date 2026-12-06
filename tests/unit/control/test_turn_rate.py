@@ -22,7 +22,8 @@ from tests.unit.control.turning_helpers import SpinningWorld
 if TYPE_CHECKING:
     from jetank.interfaces.perception_feed import PerceptionFeed
 
-CONFIG = TurnCalibrationConfig(turn_speed=0.5, time_limit_s=30.0)
+CONFIG = TurnCalibrationConfig(time_limit_s=30.0)
+TURN_SPEED = 0.5
 TICK_S = 0.05
 TARGET_X = 0.45
 
@@ -38,9 +39,17 @@ class Rig:
         feed: PerceptionFeed,
         direction: TurnDirection = TurnDirection.LEFT,
         config: TurnCalibrationConfig = CONFIG,
+        turn_speed: float = TURN_SPEED,
     ) -> TurnRateCalibration:
         return TurnRateCalibration(
-            self.drive, feed, self.clock, config, TARGET_X, "toy_animal", direction
+            self.drive,
+            feed,
+            self.clock,
+            config,
+            TARGET_X,
+            "toy_animal",
+            direction,
+            turn_speed=turn_speed,
         )
 
     def run(self, calibration: TurnRateCalibration, max_steps: int = 2000) -> CalibrationStatus:
@@ -185,7 +194,7 @@ def test_defaults_measure_both_ways_at_the_slowest_rate_seen() -> None:
     world = SpinningWorld(rig.clock, rig.motors, dps_at_full=11.6 / 0.3, toy_bearing_deg=-20.0)
     config = TurnCalibrationConfig()
     for direction in TurnDirection:
-        status = rig.run(rig.calibrate(world, direction, config), max_steps=10_000)
+        status = rig.run(rig.calibrate(world, direction, config, 0.6), max_steps=10_000)
         assert status.outcome is CalibrationOutcome.MEASURED, direction
         assert status.period_s == pytest.approx(31.0, rel=0.01)
 
@@ -241,7 +250,15 @@ def test_an_arc_measures_the_turn_and_never_reverses_a_track(direction: TurnDire
     rig = Rig()
     world = SpinningWorld(rig.clock, rig.motors, dps_at_full=200.0)
     calibration = TurnRateCalibration(
-        rig.drive, world, rig.clock, CONFIG, TARGET_X, "toy_animal", direction, forward=0.5
+        rig.drive,
+        world,
+        rig.clock,
+        CONFIG,
+        TARGET_X,
+        "toy_animal",
+        direction,
+        turn_speed=TURN_SPEED,
+        forward=0.5,
     )
     speeds = rig.motors.current
     assert min(speeds.left, speeds.right) == pytest.approx(0.0)  # pivot on the inner track

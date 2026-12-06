@@ -16,7 +16,9 @@ CONFIG = FacingConfig(
     target_x=0.5,
     dead_band=0.04,
     turn_speed=0.6,
-    pulse_s_per_offset=1.0,
+    fov_deg=100.0,
+    turn_rate_dps=70.0,  # with correction 0.7: 1 s of pulse per unit of offset
+    correction=0.7,
     min_pulse_s=0.05,
     max_pulse_s=0.3,
     settle_s=0.15,
@@ -210,7 +212,7 @@ def test_the_time_limit_stops_the_robot() -> None:
 
 
 def test_a_toy_that_never_centres_uses_up_the_pulses() -> None:
-    rig = Rig(CONFIG.model_copy(update={"stall_rate": 0.0}))  # stall check off
+    rig = Rig(CONFIG.model_copy(update={"stall_fraction": 0.0}))  # stall check off
     for _ in range(400):
         rig.see(toy(0.3), age_s=0.01)  # the toy never moves in the image
         if rig.facing.step().outcome is not None:
@@ -235,68 +237,67 @@ def test_cancel_stops_the_robot_and_ends_the_attempt() -> None:
     assert rig.motors.current.is_stopped
 
 
-@pytest.mark.parametrize(
-    ("floor_factor", "max_pulses"),
-    [(1.0, 3), (0.5, 7), (1.4, 2)],  # measured hard floor, a slow carpet, a slippery floor
-)
-@pytest.mark.parametrize("start_offset", [0.2, -0.23, 0.40])
-def test_defaults_centre_quickly_without_overshoot_on_the_measured_robot(
-    floor_factor: float, max_pulses: int, start_offset: float
-) -> None:
-    """Measured 2026-12-06 (hard floor): turn command 0.6 x max_speed 0.5 moves the toy 0.10
-    of the image width per second. The defaults must centre a toy in a few pulses, and never
-    push it past the centre, even on a floor where the robot turns 40 % faster."""
-    clock = FakeClock(100.0)
-    motors = FakeMotorDriver()
-    drive = DriveController(motors, clock, DriveConfig(max_speed=0.5))
-    image_per_s_at_full = 0.10 / 0.3 * floor_factor
-    target_x = 0.45
+#: Measured 2026-12-06: on the spot at track power 0.7 the robot turned 25.3 deg/s on carpet.
+CARPET_DPS_AT_07 = 25.3
+
+
+def measured_robot(
+    clock: FakeClock, motors: FakeMotorDriver, floor_factor: float, start_offset: float = 0.2
+) -> tuple[DriveController, SpinningWorld, FacingConfig]:
+    """The robot with the measured limits and turn rate, on a floor ``floor_factor`` times as
+    fast to turn on as the carpet (0 = stuck); the config is the default, on the simulated
+    camera's field of view."""
+    drive = DriveController(motors, clock, DriveConfig(max_speed=0.5, max_turn_speed=0.7))
+    config = FacingConfig(target_x=0.45, fov_deg=FOV_DEG)
     world = SpinningWorld(
         clock,
         motors,
-        dps_at_full=image_per_s_at_full * FOV_DEG,
-        toy_bearing_deg=(0.5 - (target_x - start_offset)) * FOV_DEG,
+        dps_at_full=CARPET_DPS_AT_07 / 0.7 * floor_factor,
+        toy_bearing_deg=(0.5 - (config.target_x - start_offset)) * FOV_DEG,
     )
-    config = FacingConfig(target_x=target_x)
+    return drive, world, config
+
+
+def run_facing_on(
+    drive: DriveController, world: SpinningWorld, clock: FakeClock, config: FacingConfig
+) -> tuple[FacingStatus, list[float]]:
+    """Step facing until it ends; returns the final status and every offset it saw."""
     facing = FaceTarget(drive, world, clock, config, "toy_animal")
     offsets: list[float] = []
-    for _ in range(2000):
+    for _ in range(4000):
         clock.advance(TICK_S)
         drive.tick()
         status = facing.step()
         if status.offset is not None and (not offsets or offsets[-1] != status.offset):
             offsets.append(status.offset)
         if status.outcome is not None:
-            break
+            return status, offsets
+    raise AssertionError("facing did not end")
+
+
+@pytest.mark.parametrize(
+    ("floor_factor", "max_pulses"),
+    # carpet as configured, hard floor (predicted 32 deg/s), very slow, faster than any seen
+    [(1.0, 3), (32 / 25.3, 3), (0.5, 7), (1.4, 3)],
+)
+@pytest.mark.parametrize("start_offset", [0.2, -0.23, 0.40])
+def test_defaults_centre_quickly_without_overshoot_on_the_measured_robot(
+    floor_factor: float, max_pulses: int, start_offset: float
+) -> None:
+    clock = FakeClock(100.0)
+    motors = FakeMotorDriver()
+    drive, world, config = measured_robot(clock, motors, floor_factor, start_offset)
+    status, offsets = run_facing_on(drive, world, clock, config)
     assert status.outcome is FacingOutcome.CENTRED
     assert status.pulses <= max_pulses
     assert all(offset * start_offset > -config.dead_band for offset in offsets)  # no overshoot
 
 
-def stall_world(clock: FakeClock, motors: FakeMotorDriver, floor_factor: float) -> SpinningWorld:
-    """The measured robot (0.10 image widths/s at power 0.3), on a floor ``floor_factor`` as
-    easy to turn on; 0 = stuck in the carpet."""
-    return SpinningWorld(
-        clock, motors, dps_at_full=0.10 / 0.3 * floor_factor * FOV_DEG, toy_bearing_deg=25.0
-    )
-
-
-def run_on(world: SpinningWorld, drive: DriveController, clock: FakeClock) -> FacingStatus:
-    facing = FaceTarget(drive, world, clock, FacingConfig(target_x=0.45), "toy_animal")
-    for _ in range(2000):
-        clock.advance(TICK_S)
-        drive.tick()
-        status = facing.step()
-        if status.outcome is not None:
-            return status
-    raise AssertionError("facing did not end")
-
-
 def test_a_robot_stuck_in_the_carpet_stops_as_stalled_after_two_pulses() -> None:
     clock = FakeClock(100.0)
     motors = FakeMotorDriver()
-    drive = DriveController(motors, clock, DriveConfig(max_speed=0.5))
-    status = run_on(stall_world(clock, motors, 0.0), drive, clock)
+    drive, world, config = measured_robot(clock, motors, 0.0)
+    status, _ = run_facing_on(drive, world, clock, config)
     assert status.outcome is FacingOutcome.STALLED
     assert status.pulses == 2
     assert motors.current.is_stopped
@@ -306,8 +307,9 @@ def test_a_robot_stuck_in_the_carpet_stops_as_stalled_after_two_pulses() -> None
 def test_a_slow_but_turning_robot_is_not_stalled() -> None:
     clock = FakeClock(100.0)
     motors = FakeMotorDriver()
-    drive = DriveController(motors, clock, DriveConfig(max_speed=0.5))
-    status = run_on(stall_world(clock, motors, 0.3), drive, clock)  # 0.03 widths/s
+    # Turns at 0.3 of the configured rate: slow, but above stall_fraction (0.2).
+    drive, world, config = measured_robot(clock, motors, 0.3)
+    status, _ = run_facing_on(drive, world, clock, config)
     assert status.outcome is FacingOutcome.CENTRED
 
 
@@ -345,7 +347,7 @@ def test_on_a_pivot_the_robot_still_centres_and_never_reverses() -> None:
     motors = FakeMotorDriver()
     drive = DriveController(motors, clock, DriveConfig(max_speed=0.5))
     world = SpinningWorld(clock, motors, dps_at_full=0.10 / 0.3 * FOV_DEG, toy_bearing_deg=-25.0)
-    config = FacingConfig(target_x=0.45, turn_forward=0.6)
+    config = FacingConfig(target_x=0.45, turn_speed=0.6, turn_forward=0.6, fov_deg=FOV_DEG)
     facing = FaceTarget(drive, world, clock, config, "toy_animal")
     lowest = 0.0
     for _ in range(2000):

@@ -8,7 +8,13 @@ import pytest
 from jetank.app import turn_rate_command
 from jetank.app.cli import main
 from jetank.app.standing_rig import TurningRig
-from jetank.app.turn_rate_command import describe, format_results, turn_rate_log, wait_for_toy
+from jetank.app.turn_rate_command import (
+    describe,
+    format_results,
+    rate_hint,
+    turn_rate_log,
+    wait_for_toy,
+)
 from jetank.config.settings import DriveConfig
 from jetank.control.drive import DriveController
 from jetank.control.turn_rate import CalibrationOutcome, CalibrationPhase, CalibrationStatus
@@ -198,7 +204,7 @@ def test_calibrate_on_fakes_without_a_toy_refuses_to_turn(
 
 def test_calibrate_rejects_an_impossible_speed(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["face", "--calibrate", "--speed", "1.5", "--label", "toy_animal"]) == 1
-    assert "invalid calibration options" in capsys.readouterr().err
+    assert "invalid --speed/--forward" in capsys.readouterr().err
 
 
 def test_calibrate_on_an_arc_records_the_forward_command(
@@ -212,7 +218,7 @@ def test_calibrate_on_an_arc_records_the_forward_command(
 
 def test_an_impossible_forward_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["face", "--forward", "-0.2", "--label", "toy_animal"]) == 1
-    assert "invalid --forward" in capsys.readouterr().err
+    assert "invalid --speed/--forward" in capsys.readouterr().err
 
 
 def test_results_record_the_limit_the_turn_ran_under(
@@ -230,3 +236,21 @@ def test_results_record_the_limit_the_turn_ran_under(
     assert {r.max_speed for r in turn_rate_log(tmp_path / "spot").load_all()} == {0.7}
     assert main([*argv, "--forward", "0.3", "--directory", str(tmp_path / "arc")]) == 0
     assert {r.max_speed for r in turn_rate_log(tmp_path / "arc").load_all()} == {0.5}
+
+
+def test_rate_hint_gives_the_mean_of_both_directions() -> None:
+    results = [result(TurnDirection.LEFT, 14.4), result(TurnDirection.RIGHT, 14.4)]
+    assert rate_hint(results, 25.0) == (
+        "facing.turn_rate_dps for this floor and command: 25.0 (configured: 25)"
+    )
+
+
+def test_calibrate_ends_with_the_rate_to_configure(
+    tmp_path: Path, spinning_robot: SpinningWorld, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["--config", str(toy_model_config(tmp_path)), "face", "--calibrate", "--pose", "none"]
+    assert main([*argv, "--speed", "0.8", "--directory", str(tmp_path)]) == 0
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    # 0.8 x 0.5 limit at 200 deg/s at full power: 80 deg/s.
+    assert last.startswith("facing.turn_rate_dps for this floor and command: ")
+    assert float(last.split(": ")[1].split()[0]) == pytest.approx(80.0, rel=0.01)

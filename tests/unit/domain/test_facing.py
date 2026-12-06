@@ -11,7 +11,13 @@ from jetank.domain.facing import choose_target, offset_of, pulse_for, pulse_prog
 from jetank.domain.kinematics import mix
 
 CONFIG = FacingConfig(
-    target_x=0.5, dead_band=0.04, turn_speed=0.6, pulse_s_per_offset=1.0, max_pulse_s=0.3
+    target_x=0.5,
+    dead_band=0.04,
+    turn_speed=0.6,
+    fov_deg=100.0,
+    turn_rate_dps=70.0,  # with correction 0.7: 1 s of pulse per unit of offset
+    max_pulse_s=0.3,
+    min_pulse_s=0.05,
 )
 
 
@@ -162,3 +168,22 @@ def test_with_enough_forward_no_track_runs_backwards(
 def test_turn_forward_is_forward_only() -> None:
     with pytest.raises(ValidationError):
         FacingConfig(turn_forward=-0.1)
+
+
+def test_pulse_length_and_stall_rate_follow_the_measured_turn_rate() -> None:
+    config = FacingConfig(fov_deg=117.0, turn_rate_dps=25.0, correction=0.7, stall_fraction=0.2)
+    assert config.image_rate == pytest.approx(25.0 / 117.0)
+    assert config.pulse_s_per_offset == pytest.approx(0.7 * 117.0 / 25.0)
+    assert config.stall_rate == pytest.approx(0.2 * 25.0 / 117.0)
+    # A toy 0.2 off on carpet: a 0.2 x 117 deg x 0.7 / 25 deg/s = 0.66 s pulse.
+    pulse = pulse_for(0.2, config)
+    assert pulse is not None
+    assert pulse.duration_s == pytest.approx(0.655, abs=0.001)
+
+
+def test_a_faster_turn_rate_gives_shorter_pulses() -> None:
+    slow = pulse_for(0.2, FacingConfig(turn_rate_dps=12.0))
+    fast = pulse_for(0.2, FacingConfig(turn_rate_dps=32.0))
+    assert slow is not None
+    assert fast is not None
+    assert slow.duration_s > fast.duration_s

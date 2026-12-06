@@ -116,8 +116,8 @@ def test_calibration_config_needs_room_for_a_turn() -> None:
 
 
 def test_calibration_config_is_part_of_facing() -> None:
-    config = FacingConfig.model_validate({"calibration": {"turn_speed": 0.8}})
-    assert config.calibration.turn_speed == 0.8
+    config = FacingConfig.model_validate({"calibration": {"stall_s": 3.0}})
+    assert config.calibration.stall_s == 3.0
     assert FacingConfig().calibration == TurnCalibrationConfig()
 
 

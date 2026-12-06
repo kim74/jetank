@@ -189,7 +189,8 @@ def build_parser() -> argparse.ArgumentParser:
     face.add_argument(
         "--speed",
         type=float,
-        help="with --calibrate: turn command 0-1 (default: facing.calibration.turn_speed)",
+        help="turn command 0-1 (default: facing.turn_speed); with --calibrate, measure the "
+        "rate at this command",
     )
     face.add_argument(
         "--note", default="", help="with --calibrate: stored with every result, e.g. 'carpet'"

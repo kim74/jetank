@@ -71,18 +71,25 @@ def cmd_face(
     return 0 if outcome is FacingOutcome.CENTRED else 2
 
 
-def with_turn_forward(settings: JetankSettings, forward: float) -> JetankSettings:
-    """``settings`` with ``facing.turn_forward`` replaced, validated.
+def with_turn(
+    settings: JetankSettings, turn_speed: float | None, forward: float | None
+) -> JetankSettings:
+    """``settings`` with ``facing.turn_speed`` and ``facing.turn_forward`` replaced where given.
 
     Raises:
-        JetankError: ``forward`` is outside ``0..1``.
+        JetankError: A value is outside ``0..1``.
     """
+    changes = {
+        key: value
+        for key, value in (("turn_speed", turn_speed), ("turn_forward", forward))
+        if value is not None
+    }
+    if not changes:
+        return settings
     try:
-        facing = FacingConfig.model_validate(
-            {**settings.facing.model_dump(), "turn_forward": forward}
-        )
+        facing = FacingConfig.model_validate({**settings.facing.model_dump(), **changes})
     except ValidationError as exc:
-        raise JetankError(f"invalid --forward {forward:g}: {exc}") from exc
+        raise JetankError(f"invalid --speed/--forward: {exc}") from exc
     return settings.model_copy(update={"facing": facing})
 
 

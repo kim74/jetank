@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from jetank.app.behaviour_runner import run_until_done
 from jetank.app.standing_rig import arm_pose, open_turning_rig, target_label
@@ -62,7 +62,6 @@ class TurnRateOptions(BaseModel):
         label: Detection label of the toy; ``None`` = the toy model's first non-floor class.
         pose: Arm pose to hold; ``None`` leaves the arm alone (limp).
         note: Stored with every result, e.g. ``carpet, on cable``.
-        turn_speed: Turn command; ``None`` = ``facing.calibration.turn_speed``.
         directory: Where the results file is.
     """
 
@@ -71,7 +70,6 @@ class TurnRateOptions(BaseModel):
     label: str | None = None
     pose: str | None = "search"
     note: str = ""
-    turn_speed: float | None = Field(default=None, gt=0.0, le=1.0)
     directory: Path
 
 
@@ -92,9 +90,7 @@ def cmd_calibrate_turn(settings: JetankSettings, options: TurnRateOptions) -> in
     """
     label = target_label(settings, options.label)
     pose = None if options.pose is None else arm_pose(settings, options.pose)
-    config = settings.facing.calibration
-    if options.turn_speed is not None:
-        config = config.model_copy(update={"turn_speed": options.turn_speed})
+    facing = settings.facing
     log = turn_rate_log(options.directory)
     clock = SystemClock()
     results: list[TurnRateResult] = []
@@ -108,11 +104,12 @@ def cmd_calibrate_turn(settings: JetankSettings, options: TurnRateOptions) -> in
                     rig.drive,
                     rig.perception,
                     clock,
-                    config,
-                    settings.facing.target_x,
+                    facing.calibration,
+                    facing.target_x,
                     label,
                     direction,
-                    settings.facing.turn_forward,
+                    turn_speed=facing.turn_speed,
+                    forward=facing.turn_forward,
                 )
                 print(f"turning {direction.value} until the toy comes round ...")
                 status = run_until_done(
@@ -129,9 +126,9 @@ def cmd_calibrate_turn(settings: JetankSettings, options: TurnRateOptions) -> in
                         recorded_at=datetime.now().astimezone(),
                         note=options.note,
                         direction=direction,
-                        turn_command=config.turn_speed,
-                        forward=settings.facing.turn_forward,
-                        max_speed=power_limit(settings, config.turn_speed),
+                        turn_command=facing.turn_speed,
+                        forward=facing.turn_forward,
+                        max_speed=power_limit(settings, facing.turn_speed),
                         period_s=status.period_s,
                     )
                     log.append(result)
@@ -142,13 +139,25 @@ def cmd_calibrate_turn(settings: JetankSettings, options: TurnRateOptions) -> in
             logger.info("calibration stopped: %s", exc or "Ctrl-C")
     for line in format_results(results):
         print(line)
-    return 0 if len(results) == len(TurnDirection) else 2
+    if len(results) < len(TurnDirection):
+        return 2
+    print(rate_hint(results, facing.turn_rate_dps))
+    return 0
 
 
 def power_limit(settings: JetankSettings, turn_speed: float) -> float:
     """The drive limit the calibration's turn runs under: ``max_turn_speed`` on the spot."""
     command = DriveCommand(linear=settings.facing.turn_forward, angular=turn_speed)
     return settings.drive.limit_for(mix(command))
+
+
+def rate_hint(results: list[TurnRateResult], configured_dps: float) -> str:
+    """The line telling which ``facing.turn_rate_dps`` these results call for."""
+    mean_dps = sum(r.rate_dps for r in results) / len(results)
+    return (
+        f"facing.turn_rate_dps for this floor and command: {mean_dps:.1f} "
+        f"(configured: {configured_dps:g})"
+    )
 
 
 def wait_for_toy(
