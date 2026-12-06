@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from pydantic import ValidationError
+
+from jetank.config.facing import FacingConfig
+from jetank.domain.detection import BoundingBox, Track
+from jetank.domain.facing import choose_target, offset_of, pulse_for
+
+CONFIG = FacingConfig(
+    target_x=0.5, dead_band=0.04, turn_speed=0.6, pulse_s_per_offset=1.0, max_pulse_s=0.3
+)
+
+
+def toy(
+    center_x: float,
+    bottom: float = 0.6,
+    track_id: int = 1,
+    confirmed: bool = True,
+    label: str = "toy_animal",
+) -> Track:
+    box = BoundingBox(x1=center_x - 0.02, y1=bottom - 0.05, x2=center_x + 0.02, y2=bottom)
+    return Track(
+        track_id=track_id,
+        label=label,
+        box=box,
+        confidence=0.8,
+        hits=3,
+        first_seen_s=0.0,
+        last_seen_s=0.0,
+        confirmed=confirmed,
+    )
+
+
+def test_a_toy_left_of_the_target_has_a_positive_offset() -> None:
+    assert offset_of(toy(0.3), 0.5) == pytest.approx(0.2)
+    assert offset_of(toy(0.7), 0.5) == pytest.approx(-0.2)
+    assert offset_of(toy(0.45), 0.45) == pytest.approx(0.0)
+
+
+def test_a_toy_on_the_left_turns_the_robot_left() -> None:
+    pulse = pulse_for(0.2, CONFIG)
+    assert pulse is not None
+    assert pulse.angular == pytest.approx(0.6)  # positive angular = turn left
+
+
+def test_a_toy_on_the_right_turns_the_robot_right() -> None:
+    pulse = pulse_for(-0.2, CONFIG)
+    assert pulse is not None
+    assert pulse.angular == pytest.approx(-0.6)
+
+
+def test_inside_the_dead_band_there_is_no_pulse() -> None:
+    assert pulse_for(0.04, CONFIG) is None
+    assert pulse_for(-0.03, CONFIG) is None
+    assert pulse_for(0.0, CONFIG) is None
+
+
+def test_pulse_length_grows_with_the_offset_within_limits() -> None:
+    assert pulse_for(0.05, CONFIG).duration_s == pytest.approx(0.05)  # type: ignore[union-attr]
+    assert pulse_for(0.2, CONFIG).duration_s == pytest.approx(0.2)  # type: ignore[union-attr]
+    assert pulse_for(0.5, CONFIG).duration_s == pytest.approx(0.3)  # type: ignore[union-attr]
+
+
+@given(st.floats(-1.0, 1.0))
+def test_pulses_always_turn_toward_the_toy_within_limits(offset: float) -> None:
+    pulse = pulse_for(offset, CONFIG)
+    if abs(offset) <= CONFIG.dead_band:
+        assert pulse is None
+        return
+    assert pulse is not None
+    assert (pulse.angular > 0) == (offset > 0)
+    assert abs(pulse.angular) == CONFIG.turn_speed
+    assert CONFIG.min_pulse_s <= pulse.duration_s <= CONFIG.max_pulse_s
+
+
+def test_choose_the_nearest_confirmed_toy() -> None:
+    far = toy(0.3, bottom=0.45, track_id=1)
+    near = toy(0.7, bottom=0.7, track_id=2)
+    assert choose_target([far, near], "toy_animal", None) == near
+
+
+def test_stay_with_the_toy_followed_so_far() -> None:
+    far = toy(0.3, bottom=0.45, track_id=1)
+    near = toy(0.7, bottom=0.7, track_id=2)
+    assert choose_target([far, near], "toy_animal", previous_id=1) == far
+
+
+def test_unconfirmed_and_other_labels_are_never_chosen() -> None:
+    tracks = [toy(0.5, confirmed=False, track_id=1), toy(0.5, label="sock", track_id=2)]
+    assert choose_target(tracks, "toy_animal", None) is None
+    assert choose_target(tracks, "toy_animal", previous_id=1) is None
+
+
+def test_config_rejects_min_pulse_above_max() -> None:
+    with pytest.raises(ValidationError, match="min_pulse_s"):
+        FacingConfig(min_pulse_s=0.5, max_pulse_s=0.2)
+
+
+def test_config_rejects_a_turn_speed_beyond_full_scale() -> None:
+    with pytest.raises(ValidationError):
+        FacingConfig(turn_speed=1.5)

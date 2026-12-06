@@ -6,16 +6,16 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import ValidationError
 
-from jetank.app import measure_command
+from jetank.app import measure_command, standing_rig
 from jetank.app.cli import main
 from jetank.app.measure_command import (
     MeasureOptions,
-    default_label,
     format_row,
     format_table,
     parse_distance,
     run_session,
 )
+from jetank.app.standing_rig import target_label
 from jetank.config.settings import JetankSettings
 from jetank.domain.measurement import BoxPlacement, MeasurementResult, MemoryUsage
 from jetank.drivers.measurement_log import MeasurementLog
@@ -171,12 +171,13 @@ def test_default_label_skips_the_floor() -> None:
             }
         }
     )
-    assert default_label(settings) == "toy_animal"
+    assert target_label(settings) == "toy_animal"
+    assert target_label(settings, "sock") == "sock"
 
 
 def test_default_label_needs_the_toy_model() -> None:  # COCO would give "person"
     with pytest.raises(ConfigurationError, match="--label"):
-        default_label(JetankSettings())
+        target_label(JetankSettings())
 
 
 def test_options_reject_bad_values(tmp_path: Path) -> None:
@@ -232,11 +233,9 @@ def test_measure_holds_and_parks_the_arm(tmp_path: Path, monkeypatch: pytest.Mon
     from jetank.config import settings as settings_module
 
     monkeypatch.setattr(measure_command, "WARMUP_S", 0.05)
-    monkeypatch.setattr(measure_command.time, "sleep", lambda _: None)
+    monkeypatch.setattr(standing_rig.time, "sleep", lambda _: None)
     parked: list[bool] = []
-    monkeypatch.setattr(
-        measure_command.ArmController, "park", lambda self, sleep: parked.append(True)
-    )
+    monkeypatch.setattr(standing_rig.ArmController, "park", lambda self, sleep: parked.append(True))
     config = tmp_path / "jetank.yaml"
     config.write_text(
         "servos: {backend: fake}\n"

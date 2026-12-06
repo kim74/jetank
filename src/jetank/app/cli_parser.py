@@ -158,6 +158,21 @@ def build_parser() -> argparse.ArgumentParser:
     measure.add_argument(
         "--report", action="store_true", help="print the saved results; opens no hardware"
     )
+    face = commands.add_parser(
+        "face",
+        help="turn in place until the nearest toy is straight ahead, then stop (M2); "
+        "MOVES THE TRACKS: test with them lifted first",
+    )
+    face.add_argument(
+        "--label",
+        help="detection label of the toys (default: the toy model's first non-floor class)",
+    )
+    face.add_argument(
+        "--pose",
+        default="search",
+        help="arm pose to hold (default: %(default)s); 'none' leaves the arm limp",
+    )
+    face.add_argument("--repeat", action="store_true", help="after each attempt, Enter faces again")
     dataset = commands.add_parser(
         "dataset",
         help="'build': check the outlines drawn on the exported scenes and write the YOLO "

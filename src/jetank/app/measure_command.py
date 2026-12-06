@@ -25,31 +25,30 @@ from typing import TYPE_CHECKING, Final
 from pydantic import BaseModel, ConfigDict, Field
 
 from jetank.app.signals import raise_on_termination_signals
-from jetank.app.wiring import build_camera, build_frame_analyzer, build_servo_bus
-from jetank.control.arm import ArmController
+from jetank.app.standing_rig import (
+    arm_pose,
+    hold_pose,
+    new_perception_loop,
+    open_analyzer,
+    open_frames,
+    target_label,
+)
 from jetank.control.measurement import measure_run
-from jetank.control.perception_loop import PerceptionLoop
 from jetank.domain.measurement import DEFAULT_RELIABLE_RATE, farthest_reliable, summarize
-from jetank.drivers.frame_grabber import FrameGrabber
 from jetank.drivers.measurement_log import MeasurementLog
 from jetank.drivers.system_clock import SystemClock
 from jetank.drivers.system_memory import read_memory_usage
-from jetank.errors import ConfigurationError, JetankError
-from jetank.perception.tracker import IouTracker
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from jetank.config.settings import JetankSettings
     from jetank.domain.measurement import MeasurementResult
-    from jetank.interfaces.frame_source import FrameSource
 
 logger = logging.getLogger(__name__)
 
 #: Seconds of analysis thrown away before the first run: the GPU's first frames are slow.
 WARMUP_S: Final = 2.0
-#: Extra wait after the arm's move to the search pose before measuring.
-POSE_SETTLE_S: Final = 0.5
 #: Words that end the session, besides an empty line.
 _QUIT: Final = frozenset({"q", "quit", "exit"})
 
@@ -95,41 +94,22 @@ def cmd_measure(settings: JetankSettings, options: MeasureOptions) -> int:
     Raises:
         JetankError: The label, pose, camera, model or servo bus is not available.
     """
-    label = options.label or default_label(settings)
-    pose = None if options.pose is None else settings.arm.poses.get(options.pose)
-    if options.pose is not None and pose is None:
-        known = ", ".join(sorted(settings.arm.poses)) or "none"
-        raise ConfigurationError(f"no arm pose '{options.pose}' in the config (known: {known})")
+    label = target_label(settings, options.label)
+    pose = None if options.pose is None else arm_pose(settings, options.pose)
     clock = SystemClock()
     log = MeasurementLog(options.directory)
     # Entered in this order so that on exit the arm parks first, then the model is released,
     # then the capture thread and the camera stop.
     with contextlib.ExitStack() as stack:
-        camera = build_camera(settings.camera, clock)
-        stack.callback(camera.close)
-        frames = FrameGrabber(camera, min_period_s=1.0 / settings.camera.fps)
-        stack.callback(frames.close)
-        frames.start()
-        analyzer = build_frame_analyzer(settings.detector)
-        stack.callback(analyzer.close)
+        frames = open_frames(settings, clock, stack)
+        analyzer = open_analyzer(settings, stack)
         if pose is not None:
-            bus = build_servo_bus(settings.servos)
-            stack.callback(bus.close)
-            arm = ArmController(bus, settings.arm.joints, settings.arm.speed_cps)
-            stack.callback(arm.park, time.sleep)
             print(f"moving the arm to the '{options.pose}' pose")
-            time.sleep(arm.move_pose(pose) + POSE_SETTLE_S)
+            hold_pose(settings, pose, stack)
         stack.enter_context(raise_on_termination_signals())
 
         def run(distance_cm: float, duration_s: float) -> MeasurementResult:
-            loop = PerceptionLoop(
-                frames,
-                analyzer,
-                IouTracker(settings.tracker),  # fresh: no track carries over from before
-                clock,
-                settings.perception,
-                frame_timeout_s=settings.camera.stall_timeout_s,
-            )
+            loop = new_perception_loop(settings, frames, analyzer, clock)
             samples = measure_run(
                 loop.step,
                 clock,
@@ -153,7 +133,7 @@ def cmd_measure(settings: JetankSettings, options: MeasureOptions) -> int:
             log.append(result)
             return result
 
-        _warm_up(frames, settings, run)
+        _warm_up(run)
         print(f"results are appended to {log.path}")
         try:
             results = run_session(input, measure, print, options.min_rate)
@@ -165,22 +145,6 @@ def cmd_measure(settings: JetankSettings, options: MeasureOptions) -> int:
         for line in format_table(results, options.min_rate):
             print(line)
     return 0
-
-
-def default_label(settings: JetankSettings) -> str:
-    """The toy model's first class that is not the floor, e.g. ``toy_animal``.
-
-    Only a model with a floor class (the toy model) has an obvious target; for any other
-    (e.g. COCO, whose first class is ``person``) the label must be given.
-
-    Raises:
-        ConfigurationError: The detector has no floor class: give ``--label``.
-    """
-    floor = settings.detector.floor_label
-    names = [n for n in settings.detector.class_names if n != floor]
-    if floor is None or not names:
-        raise ConfigurationError("not the toy model (no floor class): give --label")
-    return names[0]
 
 
 def run_session(
@@ -296,17 +260,7 @@ def format_memory(results: Sequence[MeasurementResult]) -> str:
     return line
 
 
-def _warm_up(
-    frames: FrameSource,
-    settings: JetankSettings,
-    run: Callable[[float, float], MeasurementResult],
-) -> None:
-    """Run the model for a moment and throw the result away, so the first run is not slow.
-
-    Raises:
-        JetankError: The camera delivers no frame.
-    """
-    if frames.next_frame(None, settings.camera.stall_timeout_s) is None:
-        raise JetankError("the camera delivers no frames")
+def _warm_up(run: Callable[[float, float], MeasurementResult]) -> None:
+    """Run the model for a moment and throw the result away, so the first run is not slow."""
     print("warming up the camera model ...")
     run(0.0, WARMUP_S)

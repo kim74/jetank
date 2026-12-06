@@ -25,6 +25,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 from jetank.config.base import SECTION as _SECTION
 from jetank.config.base import Backend
 from jetank.config.dataset import DatasetConfig
+from jetank.config.facing import FacingConfig
 from jetank.config.perception import PerceptionConfig
 from jetank.config.recording import ScenesConfig, TeachConfig
 from jetank.config.servos import ArmConfig, GripperConfig, ServosConfig
@@ -317,6 +318,7 @@ class JetankSettings(BaseSettings):
     detector: DetectorConfig = DetectorConfig()
     tracker: TrackerConfig = TrackerConfig()
     perception: PerceptionConfig = PerceptionConfig()
+    facing: FacingConfig = FacingConfig()
     events: EventsConfig = EventsConfig()
     teach: TeachConfig = TeachConfig()
     scenes: ScenesConfig = ScenesConfig()

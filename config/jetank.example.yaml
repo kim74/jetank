@@ -122,6 +122,19 @@ perception:               # the camera model running in teleop (boxes + floor ov
   max_fps: 15             # frames analysed per second at most
   page_period_s: 0.1      # how often the page gets an update
 
+facing:                   # M2 `jetank face`: turn in place until a toy is straight ahead
+  target_x: 0.45          # where a straight-ahead toy appears (0.41-0.49 measured 2026-12-06)
+  dead_band: 0.04         # centred within target_x +- this
+  turn_speed: 0.6         # turn command during a pulse (scaled by drive.max_speed)
+  pulse_s_per_offset: 1.0 # pulse length per unit offset; a toy at the edge gives ~0.5 s...
+  min_pulse_s: 0.05
+  max_pulse_s: 0.3        # ...capped here, so one pulse cannot overshoot far
+  settle_s: 0.15          # ignore frames captured this soon after a pulse
+  centred_frames: 2       # fresh frames in a row with the toy centred
+  lost_timeout_s: 1.5
+  time_limit_s: 20
+  max_pulses: 40
+
 events:
   directory: events       # annotated snapshots + JSON records
   label_cooldown_s: 30
