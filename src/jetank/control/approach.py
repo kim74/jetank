@@ -7,7 +7,9 @@ Unlike facing, the approach steers continuously: every fresh frame sets a new fo
 turn command (see :func:`~jetank.domain.approach.drive_toward`), slowing down as the toy's
 top edge nears the grasp zone. Once it reaches the zone's near side the robot stops, waits for
 a frame captured after it settled, and judges where it came to rest: still short drives on,
-otherwise the attempt ends (reached, overshot or off centre).
+too close reverses straight back over the ground just driven (at most ``max_back_offs``
+times, each at most ``back_off_s``) and looks again; otherwise the attempt ends (reached,
+overshot or off centre). The robot coasts 1-2 cm after the stop decision (2026-12-06, carpet).
 
 :meth:`ApproachToy.step` never blocks; the caller calls it often (every 50 ms or so), from
 the same thread that ticks the drive watchdog. Between frames the last command is repeated,
@@ -32,6 +34,8 @@ from pydantic import BaseModel, ConfigDict
 
 from jetank.domain.approach import (
     ApproachOutcome,
+    back_off_command,
+    backed_off_enough,
     close_enough,
     drive_toward,
     judge_stop,
@@ -60,6 +64,8 @@ class ApproachPhase(str, Enum):
     DRIVING = "driving"
     SETTLING = "settling"
     """Stopped at the grasp zone, waiting for a frame taken after the robot settled."""
+    BACKING = "backing"
+    """Reversing a little after stopping too close."""
     DONE = "done"
 
 
@@ -67,11 +73,12 @@ class ApproachStatus(BaseModel):
     """Progress of one approach, as returned by every step.
 
     Attributes:
-        phase: Waiting, driving, settling or done.
+        phase: Waiting, driving, settling, backing or done.
         outcome: How it ended; ``None`` until ``phase`` is done.
         offset: Horizontal offset of the toy last seen (positive = left of target).
         top: Top edge of the toy's box last seen (the distance cue; larger = closer).
         track_id: The toy being approached, if any.
+        back_offs: Times the robot reversed after stopping too close.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -81,6 +88,7 @@ class ApproachStatus(BaseModel):
     offset: float | None = None
     top: float | None = None
     track_id: int | None = None
+    back_offs: int = 0
 
 
 @dataclass
@@ -128,6 +136,7 @@ class ApproachToy:
         self._command: DriveCommand | None = None
         self._window: _Window | None = None
         self._slow_windows = 0
+        self._backing_until_s = 0.0
         self._status = ApproachStatus(phase=ApproachPhase.WAITING)
 
     @property
@@ -147,6 +156,8 @@ class ApproachToy:
         snapshot = self._perception.snapshot()
         if snapshot.fault is not None:
             return self._finish(ApproachOutcome.PERCEPTION_FAILED, snapshot.fault.value)
+        if self._status.phase is ApproachPhase.BACKING and now >= self._backing_until_s:
+            return self._settle(now)  # reversed as far as allowed: look again
         frame_s = snapshot.frame_s
         fresh = (
             not snapshot.stale
@@ -169,7 +180,9 @@ class ApproachToy:
             }
         )
         if self._status.phase is ApproachPhase.SETTLING:
-            return self._judge(target)
+            return self._judge(target, now)
+        if self._status.phase is ApproachPhase.BACKING:
+            return self._keep_backing(target, now)
         if close_enough(target, self._config):
             return self._settle(now)
         if self._stalled(target, now):
@@ -194,14 +207,15 @@ class ApproachToy:
     def _without_sighting(self, now: float) -> ApproachStatus:
         """No fresh sighting this step: drive on briefly, then stop and wait, then give up."""
         recent = now - self._last_seen_s <= self._config.blind_s
-        if self._status.phase is ApproachPhase.DRIVING and recent and self._command is not None:
+        moving = self._status.phase in {ApproachPhase.DRIVING, ApproachPhase.BACKING}
+        if moving and recent and self._command is not None:
             self._drive.command(self._command)  # feeds the watchdog
             return self._status
         if now - self._last_seen_s > self._config.lost_timeout_s:
             return self._finish(
                 ApproachOutcome.LOST, f"no toy for {self._config.lost_timeout_s:g} s"
             )
-        if self._status.phase is ApproachPhase.DRIVING:
+        if moving:
             self._stop()
             self._status = self._status.model_copy(update={"phase": ApproachPhase.WAITING})
         return self._status
@@ -213,13 +227,36 @@ class ApproachToy:
         self._status = self._status.model_copy(update={"phase": ApproachPhase.SETTLING})
         return self._status
 
-    def _judge(self, target: Track) -> ApproachStatus:
+    def _judge(self, target: Track, now: float) -> ApproachStatus:
         verdict = judge_stop(target, self._config)
+        if (
+            verdict is ApproachOutcome.OVERSHOT
+            and self._status.back_offs < self._config.max_back_offs
+        ):
+            return self._back_off(now)
         if verdict is not None:
             detail = f"top {top_of(target):.3f}, offset {x_offset(target, self._config):+.3f}"
             return self._finish(verdict, detail)
         logger.debug("approach: stopped short (top %.3f), driving on", top_of(target))
         return self._drive_toward(target)
+
+    def _back_off(self, now: float) -> ApproachStatus:
+        """Reverse straight back, for at most ``back_off_s``, over ground just driven."""
+        logger.debug("approach: too close (top %.3f), backing off", self._status.top or 0.0)
+        self._command = back_off_command(self._config)
+        self._drive.command(self._command)
+        self._backing_until_s = now + self._config.back_off_s
+        self._status = self._status.model_copy(
+            update={"phase": ApproachPhase.BACKING, "back_offs": self._status.back_offs + 1}
+        )
+        return self._status
+
+    def _keep_backing(self, target: Track, now: float) -> ApproachStatus:
+        if not backed_off_enough(target, self._config):
+            if self._command is not None:
+                self._drive.command(self._command)
+            return self._status
+        return self._settle(now)
 
     def _stalled(self, target: Track, now: float) -> bool:
         """True after ``stall_windows`` windows in a row in which the toy came no closer."""

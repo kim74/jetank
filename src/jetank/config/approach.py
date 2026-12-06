@@ -34,6 +34,8 @@ class ApproachConfig(BaseModel):
             The robot is slow (2026-12-06, carpet: ~1.5 cm/s at track power 0.4, near the
             carpet's dead zone of ~0.2), so overshooting is no concern.
         slow_speed: Forward command for the last part; must still move the robot on carpet.
+            The robot coasts 1-2 cm after the stop decision at 0.8 (2026-12-06, carpet,
+            ``drive.max_speed`` 1.0), so it is lower.
         slow_from: Top-edge distance from ``stop_top`` at which slowing down starts; the
             speed falls linearly from cruise to slow over it.
         steer_gain: Turn command per unit of horizontal offset (positive offset = toy left).
@@ -41,6 +43,11 @@ class ApproachConfig(BaseModel):
             floor) and a 117 deg field of view, 5 turns at ~1.1 deg/s per degree of offset:
             an 8 deg offset (0.07 of the width) is corrected at ~9 deg/s.
         max_steer: Largest turn command while driving.
+        back_speed: Reverse command when the robot stopped too close.
+        back_off_s: Longest reverse per back-off; the robot only reverses over the 1-2 cm it
+            has just driven (the camera cannot see behind it).
+        max_back_offs: Back-offs per approach; after these, too close ends as overshot.
+            0 never reverses.
         blind_s: Stop the tracks when no fresh sighting of the toy is this old (keep driving
             through a missed frame or two, never blind for long).
         lost_timeout_s: Give up if no confirmed toy is seen this long.
@@ -63,10 +70,13 @@ class ApproachConfig(BaseModel):
     stop_top: float = Field(default=0.67, ge=0.2, le=0.95)
     top_tolerance: float = Field(default=0.025, gt=0.0, le=0.2)
     cruise_speed: float = Field(default=1.0, gt=0.0, le=1.0)
-    slow_speed: float = Field(default=0.8, gt=0.0, le=1.0)
+    slow_speed: float = Field(default=0.5, gt=0.0, le=1.0)
     slow_from: float = Field(default=0.15, ge=0.0, le=0.8)
     steer_gain: float = Field(default=5.0, ge=0.0, le=10.0)
     max_steer: float = Field(default=0.4, ge=0.0, le=1.0)
+    back_speed: float = Field(default=0.5, gt=0.0, le=1.0)
+    back_off_s: float = Field(default=1.0, gt=0.0, le=3.0)
+    max_back_offs: int = Field(default=2, ge=0, le=5)
     blind_s: float = Field(default=0.3, gt=0.0, le=2.0)
     lost_timeout_s: float = Field(default=1.5, gt=0.0, le=30.0)
     settle_s: float = Field(default=0.3, ge=0.0, le=2.0)

@@ -67,7 +67,7 @@ class DrivingWorld:
         self.toy_x_cm = -distance_cm * math.sin(math.radians(bearing_deg))
         self.toy_y_cm = distance_cm * math.cos(math.radians(bearing_deg))
         self.driven_cm = 0.0
-        self.reversed = False
+        self.reversed_cm = 0.0
         self._updated_s = clock.monotonic()
         self._frame_s = clock.monotonic()
         self._tracks: tuple[Track, ...] = ()
@@ -103,7 +103,7 @@ class DrivingWorld:
         right = self._power(self.motors.current.right)
         forward_cm = (left + right) / 2 * self.cm_s_at_full * dt
         if forward_cm < 0:
-            self.reversed = True
+            self.reversed_cm -= forward_cm
         self.heading_deg += (right - left) / 2 * self.dps_at_full * dt
         heading = math.radians(self.heading_deg)
         self.x_cm -= forward_cm * math.sin(heading)

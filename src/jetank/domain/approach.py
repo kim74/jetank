@@ -80,6 +80,16 @@ def drive_toward(track: Track, config: ApproachConfig) -> DriveCommand:
     return DriveCommand(linear=linear, angular=angular)
 
 
+def back_off_command(config: ApproachConfig) -> DriveCommand:
+    """Reverse straight back at ``back_speed``, without turning (the camera cannot see behind)."""
+    return DriveCommand(linear=-config.back_speed, angular=0.0)
+
+
+def backed_off_enough(track: Track, config: ApproachConfig) -> bool:
+    """True once the top edge is back at ``stop_top`` or farther: stop reversing."""
+    return top_of(track) <= config.stop_top
+
+
 def judge_stop(track: Track, config: ApproachConfig) -> ApproachOutcome | None:
     """Where the robot came to rest: ``None`` if still short of the grasp zone.
 

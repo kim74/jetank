@@ -126,7 +126,7 @@ perception:               # the camera model running in teleop (boxes + floor ov
 
 facing:                   # M2 `jetank face`: turn in place until a toy is straight ahead
   target_x: 0.45          # where a straight-ahead toy appears (0.41-0.49 measured 2026-12-06)
-  dead_band: 0.04         # centred within target_x +- this
+  dead_band: 0.05         # centred within target_x +- this; > half a min_pulse_s turn
   turn_speed: 1.0         # turn command, also for --calibrate (x max_turn_speed 0.7 on the spot)
   turn_forward: 0.0       # forward part of every turn: 0 = in place (hard floor); = turn_speed
                           # pivots on the inner track; more = gentle arc (carpet). MOVES THE ROBOT
@@ -134,7 +134,7 @@ facing:                   # M2 `jetank face`: turn in place until a toy is strai
   turn_rate_dps: 25       # turn rate at turn_speed/turn_forward; `jetank face --calibrate` prints
                           # it (carpet 25.3 at 0.7 on the spot; hard floor ~32, a bit more per pulse)
   correction: 0.7         # share of the offset one pulse removes; < 1 against overshoot
-  min_pulse_s: 0.1        # shorter pulses barely move the tracks
+  min_pulse_s: 0.3        # 0.2-0.26 s often did not move the robot on carpet (2026-12-06)
   max_pulse_s: 1.5        # caps one pulse (~38 deg at 25 deg/s): a toy at the edge takes 2
   settle_s: 0.15          # ignore frames captured this soon after a pulse
   centred_frames: 2       # fresh frames in a row with the toy centred
@@ -160,10 +160,14 @@ approach:                 # M3 `jetank approach`: face the toy, then drive up to
   top_tolerance: 0.025    # in the grasp zone within stop_top +- this (~1.2 cm); stops at the near side
   cruise_speed: 1.0       # forward command far away (x drive.max_speed); the robot is slow:
                           # ~1.5 cm/s at track power 0.4 on carpet (2026-12-06), no overshoot
-  slow_speed: 0.8         # forward command close up; must still move the robot on carpet
+  slow_speed: 0.5         # forward command close up; must still move the robot on carpet
+                          # (it coasts 1-2 cm after the stop decision at 0.8)
   slow_from: 0.15         # slowing starts this far (top edge) before stop_top, ~27 cm
   steer_gain: 5.0         # turn command per image width of offset
   max_steer: 0.4
+  back_speed: 0.5         # stopped too close: reverse straight back at this command...
+  back_off_s: 1.0         # ...for at most this long, over the ground just driven...
+  max_back_offs: 2        # ...at most this often (0 = never reverse), then overshot
   blind_s: 0.3            # stop the tracks if the toy was not seen this long
   lost_timeout_s: 1.5
   settle_s: 0.3           # ignore frames captured this soon after stopping

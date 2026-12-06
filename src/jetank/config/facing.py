@@ -56,7 +56,9 @@ class FacingConfig(BaseModel):
     Attributes:
         target_x: Where a toy that is straight ahead of the gripper appears. Measured
             2026-12-06: 0.41-0.49 with the arm in the search pose.
-        dead_band: The toy counts as centred within ``target_x +- dead_band``.
+        dead_band: The toy counts as centred within ``target_x +- dead_band``. Must stay
+            above half of what the shortest pulse turns (``min_pulse_s``), or the robot hops
+            from side to side; the approach steers out what is left.
         turn_speed: Turn command during a pulse and in the calibration, before the drive
             limit scales it (``drive.max_turn_speed`` on the spot, else ``max_speed``).
         turn_forward: Forward command added to every turn (facing and calibration), ``0..1``:
@@ -73,7 +75,9 @@ class FacingConfig(BaseModel):
         correction: Share of the offset one pulse aims to remove, ``0..1``; below 1 so that a
             floor turning faster than ``turn_rate_dps`` does not overshoot at once.
         min_pulse_s / max_pulse_s: Pulse length limits; the maximum bounds how far one pulse
-            can overshoot.
+            can overshoot. On carpet pulses of 0.2-0.26 s at track power 0.7 often did not
+            move the robot at all (static friction, 2026-12-06); 0.3 s turns ~7.5 deg, so a
+            toy just outside the dead band ends at most ~0.02 past the target.
         settle_s: After a pulse, frames captured earlier than this are ignored (the robot may
             still be moving, the image blurred).
         centred_frames: Consecutive fresh frames with the toy centred before it counts.
@@ -89,13 +93,13 @@ class FacingConfig(BaseModel):
     model_config = SECTION
 
     target_x: float = Field(default=0.5, ge=0.1, le=0.9)
-    dead_band: float = Field(default=0.04, gt=0.0, le=0.2)
+    dead_band: float = Field(default=0.05, gt=0.0, le=0.2)
     turn_speed: float = Field(default=1.0, gt=0.0, le=1.0)
     turn_forward: float = Field(default=0.0, ge=0.0, le=1.0)
     fov_deg: float = Field(default=117.0, ge=30.0, le=200.0)
     turn_rate_dps: float = Field(default=25.0, gt=0.0, le=360.0)
     correction: float = Field(default=0.7, gt=0.0, le=1.0)
-    min_pulse_s: float = Field(default=0.1, gt=0.0, le=1.0)
+    min_pulse_s: float = Field(default=0.3, gt=0.0, le=1.0)
     max_pulse_s: float = Field(default=1.5, gt=0.0, le=3.0)
     settle_s: float = Field(default=0.15, ge=0.0, le=2.0)
     centred_frames: int = Field(default=2, ge=1, le=30)

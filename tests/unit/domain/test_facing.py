@@ -150,7 +150,7 @@ def test_a_pivot_holds_the_inner_track_and_never_reverses(offset: float) -> None
 
 
 @given(
-    offset=st.floats(0.05, 0.5) | st.floats(-0.5, -0.05),
+    offset=st.floats(0.06, 0.5) | st.floats(-0.5, -0.06),  # outside the dead band
     turn=st.floats(0.1, 1.0),
     forward=st.floats(0.0, 1.0),
 )
