@@ -139,7 +139,7 @@ facing:                   # M2 `jetank face`: turn in place until a toy is strai
     spin_up_s: 0.5        # ignore the toy passing the centre this soon after starting
     min_away_s: 0.5       # the toy must leave the view this long before the second pass counts
     max_gap_s: 0.3        # don't interpolate between sightings further apart than this
-    time_limit_s: 40      # per direction; also bounds how far the power cable winds up
+    time_limit_s: 90      # per direction, ~2 turns (31 s/turn measured); bounds cable wind-up
 
 events:
   directory: events       # annotated snapshots + JSON records

@@ -22,6 +22,8 @@ class TurnCalibrationConfig(BaseModel):
             crossing counts as the full turn; jitter while the robot stalls does not.
         max_gap_s: Two sightings of the toy further apart than this are not interpolated.
         time_limit_s: Give up per direction after this long (bounds how far the cable winds).
+            Must allow about two turns: the first pass can fall in the spin-up. Measured
+            2026-12-06: 31 s per turn on hard floor at track power 0.3.
     """
 
     model_config = SECTION
@@ -30,7 +32,7 @@ class TurnCalibrationConfig(BaseModel):
     spin_up_s: float = Field(default=0.5, ge=0.0, le=5.0)
     min_away_s: float = Field(default=0.5, gt=0.0, le=10.0)
     max_gap_s: float = Field(default=0.3, gt=0.0, le=2.0)
-    time_limit_s: float = Field(default=40.0, gt=0.0, le=300.0)
+    time_limit_s: float = Field(default=90.0, gt=0.0, le=300.0)
 
     @model_validator(mode="after")
     def _room_for_a_turn(self) -> TurnCalibrationConfig:

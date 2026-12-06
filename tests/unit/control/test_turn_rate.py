@@ -173,3 +173,18 @@ def test_turns_the_requested_way() -> None:
         rig.calibrate(FakePerceptionFeed(), direction)
         speeds = rig.motors.current
         assert (speeds.right - speeds.left) * direction.sign > 0
+
+
+def test_defaults_measure_both_ways_at_the_slowest_rate_seen() -> None:
+    """Regression, 2026-12-06 on hard floor with the cable: 31 s per turn at track power 0.3.
+
+    The right turn starts with the toy just past the centre, so its first pass falls in the
+    spin-up and is ignored: it needs about two turns, which the time limit must allow.
+    """
+    rig = Rig(max_speed=0.5)
+    world = SpinningWorld(rig.clock, rig.motors, dps_at_full=11.6 / 0.3, toy_bearing_deg=-20.0)
+    config = TurnCalibrationConfig()
+    for direction in TurnDirection:
+        status = rig.run(rig.calibrate(world, direction, config), max_steps=10_000)
+        assert status.outcome is CalibrationOutcome.MEASURED, direction
+        assert status.period_s == pytest.approx(31.0, rel=0.01)
