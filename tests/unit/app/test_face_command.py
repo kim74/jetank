@@ -6,7 +6,8 @@ import pytest
 
 from jetank.app import face_command, standing_rig
 from jetank.app.cli import main
-from jetank.app.face_command import describe, run_facing, wait_until_ready
+from jetank.app.face_command import describe, run_facing
+from jetank.app.standing_rig import wait_until_ready
 from jetank.config.facing import FacingConfig
 from jetank.config.settings import DriveConfig
 from jetank.control.drive import DriveController

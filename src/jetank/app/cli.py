@@ -30,6 +30,7 @@ from jetank.app.status_display import (
     show_status_until_interrupted,
 )
 from jetank.app.teleop_command import cmd_teleop, status_reporter
+from jetank.app.turn_rate_command import TurnRateOptions, cmd_calibrate_turn
 from jetank.app.wiring import (
     build_camera,
     build_display,
@@ -184,6 +185,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             except ValidationError as exc:
                 raise JetankError(f"invalid measure options: {exc}") from exc
             return cmd_measure(settings, options)
+        if args.command == "face" and args.calibrate:
+            try:
+                turn_options = TurnRateOptions(
+                    label=args.label,
+                    pose=None if args.pose == "none" else args.pose,
+                    note=args.note,
+                    turn_speed=args.speed,
+                    directory=args.directory,
+                )
+            except ValidationError as exc:
+                raise JetankError(f"invalid calibration options: {exc}") from exc
+            return cmd_calibrate_turn(settings, turn_options)
         if args.command == "face":
             pose = None if args.pose == "none" else args.pose
             return cmd_face(settings, args.label, pose, args.repeat)

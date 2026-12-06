@@ -11,6 +11,34 @@ from pydantic import BaseModel, Field, model_validator
 from jetank.config.base import SECTION
 
 
+class TurnCalibrationConfig(BaseModel):
+    """How ``jetank face --calibrate`` measures the turn rate: spin until the toy comes round.
+
+    Attributes:
+        turn_speed: Turn command while measuring, before ``drive.max_speed`` scales it.
+        spin_up_s: Crossings of the target position this soon after starting are ignored;
+            the tracks may not be at full speed yet.
+        min_away_s: After the first crossing, the toy must be out of view this long before a
+            crossing counts as the full turn; jitter while the robot stalls does not.
+        max_gap_s: Two sightings of the toy further apart than this are not interpolated.
+        time_limit_s: Give up per direction after this long (bounds how far the cable winds).
+    """
+
+    model_config = SECTION
+
+    turn_speed: float = Field(default=0.6, gt=0.0, le=1.0)
+    spin_up_s: float = Field(default=0.5, ge=0.0, le=5.0)
+    min_away_s: float = Field(default=0.5, gt=0.0, le=10.0)
+    max_gap_s: float = Field(default=0.3, gt=0.0, le=2.0)
+    time_limit_s: float = Field(default=40.0, gt=0.0, le=300.0)
+
+    @model_validator(mode="after")
+    def _room_for_a_turn(self) -> TurnCalibrationConfig:
+        if self.spin_up_s + self.min_away_s >= self.time_limit_s:
+            raise ValueError("time_limit_s must exceed spin_up_s + min_away_s")
+        return self
+
+
 class FacingConfig(BaseModel):
     """How the robot turns toward a toy: short pulses, then stop and look again.
 
@@ -32,6 +60,7 @@ class FacingConfig(BaseModel):
         lost_timeout_s: Give up if no confirmed toy is seen this long after settling.
         time_limit_s: Give up after this long in total.
         max_pulses: Give up after this many pulses (oscillation guard).
+        calibration: Turn-rate measurement (``jetank face --calibrate``).
     """
 
     model_config = SECTION
@@ -47,6 +76,7 @@ class FacingConfig(BaseModel):
     lost_timeout_s: float = Field(default=1.5, gt=0.0, le=30.0)
     time_limit_s: float = Field(default=20.0, gt=0.0, le=300.0)
     max_pulses: int = Field(default=40, ge=1, le=1000)
+    calibration: TurnCalibrationConfig = TurnCalibrationConfig()
 
     @model_validator(mode="after")
     def _pulse_limits_ordered(self) -> FacingConfig:

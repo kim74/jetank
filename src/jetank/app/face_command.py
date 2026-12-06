@@ -18,36 +18,21 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
-from jetank.app.signals import raise_on_termination_signals
-from jetank.app.standing_rig import (
-    arm_pose,
-    hold_pose,
-    new_perception_loop,
-    open_analyzer,
-    open_frames,
-    start_perception,
-    target_label,
-)
-from jetank.app.wiring import build_motor_driver
-from jetank.control.drive import DriveController
+from jetank.app.behaviour_runner import run_until_done
+from jetank.app.standing_rig import arm_pose, open_turning_rig, target_label
 from jetank.control.facing import FaceTarget, FacingPhase, FacingStatus
 from jetank.domain.facing import FacingOutcome
 from jetank.drivers.system_clock import SystemClock
-from jetank.errors import JetankError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from jetank.config.settings import JetankSettings
-    from jetank.interfaces.clock import Clock
-    from jetank.interfaces.perception_feed import PerceptionFeed
+    from jetank.control.drive import DriveController
 
 logger = logging.getLogger(__name__)
-
-#: Longest wait for the first usable perception result (the engine loads before this).
-READY_TIMEOUT_S: Final = 10.0
 
 
 def cmd_face(
@@ -64,26 +49,13 @@ def cmd_face(
     target = target_label(settings, label)
     pose = None if pose_name is None else arm_pose(settings, pose_name)
     clock = SystemClock()
-    if settings.motors.backend == "fake":
-        logger.warning("face uses FAKE motors: the robot will not turn")
-    # Entered in this order so that on exit the motors stop first, then the arm parks, then
-    # perception, the model and the camera stop.
     with contextlib.ExitStack() as stack:
-        frames = open_frames(settings, clock, stack)
-        analyzer = open_analyzer(settings, stack)
-        loop = new_perception_loop(settings, frames, analyzer, clock)
-        start_perception(settings, loop, stack)
-        if pose is not None:
-            print(f"moving the arm to the '{pose_name}' pose")
-            hold_pose(settings, pose, stack)
-        motors = stack.enter_context(contextlib.closing(build_motor_driver(settings.motors)))
-        drive = stack.enter_context(DriveController(motors, clock, settings.drive))
-        stack.enter_context(raise_on_termination_signals())
-        wait_until_ready(loop, clock, time.sleep, READY_TIMEOUT_S)
+        rig = open_turning_rig(settings, pose_name, pose, clock, stack)
+        drive = rig.drive
         outcome: FacingOutcome | None = None
         try:
             while True:
-                facing = FaceTarget(drive, loop, clock, settings.facing, target)
+                facing = FaceTarget(drive, rig.perception, clock, settings.facing, target)
                 outcome = run_facing(facing, drive, time.sleep, settings.teleop.tick_period_s)
                 if not repeat or not _again():
                     break
@@ -92,25 +64,6 @@ def cmd_face(
             logger.info("face stopped: %s", exc or "Ctrl-C")
             return 2
     return 0 if outcome is FacingOutcome.CENTRED else 2
-
-
-def wait_until_ready(
-    feed: PerceptionFeed, clock: Clock, sleep: Callable[[float], None], timeout_s: float
-) -> None:
-    """Wait until perception delivers a usable result.
-
-    Raises:
-        JetankError: Nothing usable within ``timeout_s`` (the fault, if any, is named).
-    """
-    end_s = clock.monotonic() + timeout_s
-    while True:
-        snapshot = feed.snapshot()
-        if snapshot.usable:
-            return
-        if clock.monotonic() >= end_s:
-            reason = "no fresh result" if snapshot.fault is None else snapshot.fault.value
-            raise JetankError(f"perception not ready after {timeout_s:g} s: {reason}")
-        sleep(0.05)
 
 
 def run_facing(
@@ -128,19 +81,9 @@ def run_facing(
     Returns:
         How the attempt ended.
     """
-    previous = facing.status
-    try:
-        while True:
-            drive.tick()
-            status = facing.step()
-            if status.phase is not previous.phase:
-                show(describe(status))
-            previous = status
-            if status.outcome is not None:
-                return status.outcome
-            sleep(period_s)
-    finally:
-        facing.cancel()
+    status = run_until_done(facing, drive, sleep, period_s, lambda s: show(describe(s)))
+    assert status.outcome is not None  # run_until_done returns only once done
+    return status.outcome
 
 
 def describe(status: FacingStatus) -> str:

@@ -173,6 +173,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="arm pose to hold (default: %(default)s); 'none' leaves the arm limp",
     )
     face.add_argument("--repeat", action="store_true", help="after each attempt, Enter faces again")
+    face.add_argument(
+        "--calibrate",
+        action="store_true",
+        help="instead: measure the turn rate, one full turn left and one right, with a toy "
+        "in view; results are appended to <directory>/turn_rate.jsonl",
+    )
+    face.add_argument(
+        "--speed",
+        type=float,
+        help="with --calibrate: turn command 0-1 (default: facing.calibration.turn_speed)",
+    )
+    face.add_argument(
+        "--note", default="", help="with --calibrate: stored with every result, e.g. 'carpet'"
+    )
+    face.add_argument(
+        "--directory",
+        type=Path,
+        default=DEFAULT_MEASURE_DIRECTORY,
+        help="with --calibrate: where the results file is (default: %(default)s)",
+    )
     dataset = commands.add_parser(
         "dataset",
         help="'build': check the outlines drawn on the exported scenes and write the YOLO "
