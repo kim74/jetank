@@ -154,15 +154,16 @@ facing:                   # M2 `jetank face`: turn in place until a toy is strai
 approach:                 # M3 `jetank approach`: face the toy, then drive up to the grasp position
                           # DRIVES THE ROBOT, no obstacle check yet: clear the area, block the stair
   target_x: 0.43          # box centre with the toy between the jaws (0.42 at 15 cm, 2026-12-06)
-  x_tolerance: 0.05       # aligned within target_x +- this
-  stop_top: 0.67          # top edge of the toy's box at the grasp position (15 cm); the distance
-                          # cue (the bottom edge leaves the image from ~15 cm). Fits 0.35 + 4.8/cm
-  top_tolerance: 0.025    # in the grasp zone within stop_top +- this (~1.2 cm); stops at the near side
+  x_tolerance: 0.08       # aligned within target_x +- this (+0.057 was still between the jaws)
+  stop_top: 0.705         # top edge of the toy's box at the grasp position (~13 cm: at 15 cm the
+                          # grasp pose closed in front of the toy); the distance cue (the bottom
+                          # edge leaves the image from ~15 cm). 0.67 at 15 cm, 0.73 at 10 cm
+  top_tolerance: 0.025    # in the grasp zone within stop_top +- this (~0.9 cm); stops at the near side
   cruise_speed: 1.0       # forward command far away (x drive.max_speed); the robot is slow:
                           # ~1.5 cm/s at track power 0.4 on carpet (2026-12-06), no overshoot
   slow_speed: 0.5         # forward command close up; must still move the robot on carpet
                           # (it coasts 1-2 cm after the stop decision at 0.8)
-  slow_from: 0.15         # slowing starts this far (top edge) before stop_top, ~27 cm
+  slow_from: 0.15         # slowing starts this far (top edge) before stop_top, ~22 cm
   steer_gain: 5.0         # turn command per image width of offset
   max_steer: 0.4
   back_speed: 0.5         # stopped too close: reverse straight back at this command...

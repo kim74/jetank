@@ -28,6 +28,8 @@ CONFIG = ApproachConfig(
     stall_move=0.01,
 )
 TICK_S = 0.05
+#: Where the default stop_top puts the toy on the simulated camera (top edge 0.35 + 4.8 / cm).
+GRASP_CM = 4.8 / (ApproachConfig().stop_top - 0.35)
 
 
 def toy(center_x: float = 0.45, top: float = 0.5, track_id: int = 1) -> Track:
@@ -316,7 +318,7 @@ def test_defaults_reach_the_grasp_position_on_the_measured_camera(
     )
     config = ApproachConfig(target_x=STRAIGHT_X)
     assert approach_in(world, clock, config) is ApproachOutcome.REACHED
-    assert world.distance_cm() == pytest.approx(15.0, abs=2.0)
+    assert world.distance_cm() == pytest.approx(GRASP_CM, abs=2.0)
     assert abs(world.bearing_deg()) < 0.05 * 117.0  # within the zone's x tolerance
 
 
@@ -331,10 +333,10 @@ def test_tracks_that_cannot_move_stop_as_stalled() -> None:
 def test_a_robot_that_coasts_past_the_zone_backs_off_into_it() -> None:
     # Fast enough to stop ~2 cm too close, as on carpet on 2026-12-06.
     clock = FakeClock(100.0)
-    world = DrivingWorld(clock, FakeMotorDriver(), 60.0, 0.0, cm_s_at_full=80.0)
+    world = DrivingWorld(clock, FakeMotorDriver(), 60.0, 0.0, cm_s_at_full=120.0)
     config = ApproachConfig(target_x=STRAIGHT_X, slow_speed=0.8)
     assert approach_in(world, clock, config) is ApproachOutcome.REACHED
-    assert world.distance_cm() == pytest.approx(15.0, abs=1.5)
+    assert world.distance_cm() == pytest.approx(GRASP_CM, abs=1.5)
     assert world.reversed_cm > 0.0
 
 

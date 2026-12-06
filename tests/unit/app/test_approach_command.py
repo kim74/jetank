@@ -58,7 +58,7 @@ def test_face_and_approach_turns_then_drives_to_the_grasp_position() -> None:
         lines.append,
     )
     assert outcome is ApproachOutcome.REACHED
-    assert world.distance_cm() == pytest.approx(15.0, abs=2.0)
+    assert world.distance_cm() == pytest.approx(4.8 / (0.705 - 0.35), abs=2.0)  # ~13.5 cm
     assert world.motors.current.is_stopped
     assert any(line.startswith("turn left") for line in lines)
     assert any(line.startswith("driving") for line in lines)
