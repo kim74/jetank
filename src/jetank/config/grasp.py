@@ -36,6 +36,9 @@ class GraspConfig(BaseModel):
             (0.47 / 0.71 at 10 cm, still within the tolerance).
         check_tolerance: A toy within this of ``check_x`` and of ``check_top`` is still at
             the spot; wide, so that a toy pushed a little counts as missed.
+        check_confidence: A toy at the spot counts only from this detection confidence. The
+            shadow of a held toy falls on the spot and is sometimes taken for a toy: 0.20 and
+            0.37 in saved photos, against 0.60-0.89 for a giraffe on the floor (2026-12-26).
         check_frames: Frames analysed after the lift to judge the spot; the majority decides.
         check_timeout_s: Give up judging with the camera after this long; the jaws decide.
         put_back: After a successful grasp put the toy back down where it was (testing M4
@@ -63,6 +66,7 @@ class GraspConfig(BaseModel):
     check_x: float = Field(default=0.43, ge=0.0, le=1.0)
     check_top: float = Field(default=0.66, ge=0.0, le=1.0)
     check_tolerance: float = Field(default=0.12, gt=0.0, le=0.5)
+    check_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     check_frames: int = Field(default=5, ge=1, le=30)
     check_timeout_s: float = Field(default=2.0, gt=0.0, le=10.0)
     put_back: bool = True

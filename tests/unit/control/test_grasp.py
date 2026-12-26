@@ -265,3 +265,10 @@ def test_a_toy_the_tracker_only_remembers_on_the_floor_was_lifted() -> None:
     rig.camera.remembered = (toy_at_the_spot(),)
     assert rig.run() is GraspOutcome.HELD_THIN
     assert rig.sequence.status.toy_left_on_floor is False
+
+
+def test_a_shadow_at_the_spot_taken_for_a_toy_does_not_make_a_lift_a_miss() -> None:
+    """2026-12-26: the held giraffe's shadow lay at the check spot, a weak "toy"."""
+    rig = Rig(jaws_stop_at=646)
+    rig.camera.tracks = (toy_at_the_spot().model_copy(update={"confidence": 0.45}),)
+    assert rig.run() is GraspOutcome.HELD_THIN

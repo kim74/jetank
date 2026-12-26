@@ -215,6 +215,15 @@ class GraspSequence:
             # a lifted toy would still "lie" where it was seen before the lift.
             seen = [track for track in snapshot.tracks if track.last_seen_s >= frame_s]
             self._votes.append(toy_at_spot(seen, self._label, self._config))
+            for track in seen:
+                logger.info(
+                    "grasp: check frame %d: %s %.2f at x %.2f, top %.2f",
+                    len(self._votes),
+                    track.label,
+                    track.confidence,
+                    track.box.center[0],
+                    track.box.y1,
+                )
         if len(self._votes) < self._config.check_frames and not timed_out:
             return self._status
         left: bool | None = None

@@ -71,9 +71,10 @@ def toy_at_spot(tracks: Iterable[Track], label: str, config: GraspConfig) -> boo
     """Whether a toy with ``label`` is at the spot where the grasped toy lay.
 
     Unconfirmed tracks count too: after a miss the toy may have been pushed and re-found.
+    Weak detections (below ``check_confidence``) do not: they may be a held toy's shadow.
     """
     for track in tracks:
-        if track.label != label:
+        if track.label != label or track.confidence < config.check_confidence:
             continue
         x = track.box.center[0]
         if (
