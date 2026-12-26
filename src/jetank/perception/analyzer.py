@@ -49,7 +49,7 @@ class YoloAnalyzer:
         batch, box = letterbox(frame.image, self._input_width, self._input_height)
         outputs = self._engine.infer(batch)
         try:
-            return decode(outputs, box, self._settings, frame.timestamp_s)
+            return decode(outputs, box, self._settings, frame.timestamp_s, frame.image)
         except ValueError as exc:
             raise InferenceError(f"the model's output does not fit the config: {exc}") from exc
 

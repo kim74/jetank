@@ -17,7 +17,7 @@ from jetank.domain.grasp import (
     worth_retrying,
 )
 
-CONFIG = GraspConfig(check_x=0.43, check_top=0.67, check_tolerance=0.1)
+CONFIG = GraspConfig(check_x=0.43, check_top=0.67, check_tolerance=0.1, check_rise=0.08)
 HOLDING = JawReading(position=798, holding=True)
 EMPTY = JawReading(position=655, holding=False)
 
@@ -43,6 +43,13 @@ def test_a_toy_at_the_grasp_spot_is_still_there() -> None:
 @pytest.mark.parametrize(("center_x", "top"), [(0.2, 0.67), (0.43, 0.45), (0.7, 0.9)])
 def test_a_toy_elsewhere_is_not_at_the_spot(center_x: float, top: float) -> None:
     assert not toy_at_spot([toy(center_x=center_x, top=top)], "toy_animal", CONFIG)
+
+
+def test_a_toy_seen_in_the_jaws_is_not_on_the_floor() -> None:
+    """2026-12-26: the lifted giraffe was seen at top 0.56, almost above the spot."""
+    config = GraspConfig()
+    assert not toy_at_spot([toy(center_x=0.50, top=0.56)], "toy_animal", config)
+    assert toy_at_spot([toy(center_x=0.45, top=0.61)], "toy_animal", config)
 
 
 def test_other_labels_and_no_tracks_are_not_at_the_spot() -> None:

@@ -154,13 +154,15 @@ facing:                   # M2 `jetank face`: turn in place until a toy is strai
 approach:                 # M3 `jetank approach`: face the toy, then drive up to the grasp position
                           # DRIVES THE ROBOT, no obstacle check yet: clear the area, block the stair
   target_x: 0.43          # body (thickest part) with the toy between the jaws (0.42 at 15 cm, 2026-12-06)
-  x_tolerance: 0.08       # aligned within target_x +- this (+0.057 was still between the jaws)
+  x_tolerance: 0.04       # aligned within target_x +- this; beside it: back off, steer in again
+                          # (missed at +0.06, 2026-12-26)
   stop_top: 0.67          # top edge of the toy's box at the grasp position (15 cm; 0.6875 and
                           # 0.705 were too close, 2026-12-06); the distance cue (the bottom edge
                           # leaves the image from ~15 cm). Fits 0.35 + 4.8/cm
   top_tolerance: 0.025    # in the grasp zone within stop_top +- this (~1.2 cm); stops at the near side
-  reach_bottom: 0.95      # a toy lying across is flat: drive on until its bottom edge is here...
-  reach_extra: 0.1        # ...but its top edge at most this far past stop_top (~4 cm; 0 = off)
+  reach_aim: 0.88         # lying across, the body is still too far: drive on until it is this far
+                          # down the image (0.86-0.93 when lifted, 0.76 when missed, 2026-12-26)...
+  reach_extra: 0.1        # ...but the top edge at most this far past stop_top (~4 cm; 0 = off)
   cruise_speed: 1.0       # forward command far away (x drive.max_speed); the robot is slow:
                           # ~1.5 cm/s at track power 0.4 on carpet (2026-12-06), no overshoot
   slow_speed: 0.5         # forward command close up; must still move the robot on carpet
@@ -170,7 +172,8 @@ approach:                 # M3 `jetank approach`: face the toy, then drive up to
   max_steer: 0.4
   back_speed: 0.5         # stopped too close: reverse straight back at this command...
   back_off_s: 1.0         # ...for at most this long, over the ground just driven...
-  max_back_offs: 2        # ...at most this often (0 = never reverse), then overshot
+  reaim_back: 0.06        # beside the toy: reverse until its top edge is this far short (~3 cm)
+  max_back_offs: 2        # reverse at most this often (0 = never), then overshot or off centre
   blind_s: 0.3            # stop the tracks if the toy was not seen this long
   lost_timeout_s: 1.5
   settle_s: 0.3           # ignore frames captured this soon after stopping
@@ -191,7 +194,8 @@ grasp:                    # M4 `jetank grasp --animal cow`: approach, grasp, che
   check_x: 0.43           # where a toy left on the floor at the grasp position shows in the carry
   check_top: 0.66         # pose's view (box centre x, top edge); measured 2026-12-06 with
                           # `jetank measure --pose carry`: toy at 15 cm (0.47 / 0.71 at 10 cm)
-  check_tolerance: 0.12   # a toy this close to check_x / check_top is still there: missed
+  check_tolerance: 0.12   # a toy this close to check_x is still there: missed...
+  check_rise: 0.07        # ...unless its top edge is this far above check_top: lifted
   check_confidence: 0.5   # ...if detected at least this surely: a held toy's shadow on the floor scored
                           # 0.20-0.37 in photos, a giraffe on the floor 0.60-0.89 (2026-12-26)
   check_frames: 5         # frames after the lift; the majority decides

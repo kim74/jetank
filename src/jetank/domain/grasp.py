@@ -80,7 +80,7 @@ def toy_at_spot(tracks: Iterable[Track], label: str, config: GraspConfig) -> boo
         x = track.box.center[0]
         if (
             abs(x - config.check_x) <= config.check_tolerance
-            and track.box.y1 >= config.check_top - config.check_tolerance
+            and track.box.y1 >= config.check_top - config.check_rise
         ):
             return True
     return False

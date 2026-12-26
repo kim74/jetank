@@ -7,7 +7,7 @@ from jetank.config.settings import DriveConfig
 from jetank.control.approach import ApproachPhase, ApproachToy
 from jetank.control.drive import DriveController
 from jetank.domain.approach import ApproachOutcome
-from jetank.domain.detection import BoundingBox, Track
+from jetank.domain.detection import BoundingBox, ImagePoint, Track
 from jetank.domain.perception import PerceptionFault, PerceptionSnapshot
 from jetank.drivers.fake import FakeClock, FakeMotorDriver, FakePerceptionFeed
 from tests.unit.control.approach_helpers import STRAIGHT_X, DrivingWorld
@@ -182,8 +182,8 @@ def test_backing_blind_for_too_long_stops() -> None:
     assert rig.motors.current.is_stopped
 
 
-def test_stopping_beside_the_toy_is_off_centre() -> None:
-    rig = Rig()
+def test_stopping_beside_the_toy_without_back_offs_is_off_centre() -> None:
+    rig = Rig(CONFIG.model_copy(update={"max_back_offs": 0}))
     settled(rig, toy(center_x=0.30, top=0.67))
     assert rig.approach.status.outcome is ApproachOutcome.OFF_CENTRE
 
@@ -378,8 +378,36 @@ def test_a_toy_the_tracker_only_remembers_does_not_keep_the_robot_driving() -> N
 
 def test_a_toy_lying_across_is_approached_closer() -> None:
     rig = Rig()
-    settled(rig, toy(top=0.66, height=0.21))
+    settled(rig, toy(top=0.66).model_copy(update={"aim": ImagePoint(x=0.45, y=0.76)}))
     assert rig.approach.status.phase is ApproachPhase.DRIVING
-    rig.see(toy(top=0.73, height=0.21))
+    rig.see(toy(top=0.73).model_copy(update={"aim": ImagePoint(x=0.45, y=0.87)}))
     rig.run(1)
     assert rig.approach.status.phase is ApproachPhase.SETTLING
+
+
+def test_stopping_beside_the_toy_backs_off_and_steers_in_again() -> None:
+    rig = Rig()
+    settled(rig, toy(center_x=0.36, top=0.67))
+    assert rig.approach.status.phase is ApproachPhase.BACKING
+    assert rig.motors.current.left == rig.motors.current.right < 0.0
+    rig.see(toy(center_x=0.37, top=0.65))  # not yet enough room to steer
+    rig.run(1)
+    assert rig.approach.status.phase is ApproachPhase.BACKING
+    rig.see(toy(center_x=0.38, top=0.60))
+    rig.run(1)
+    assert rig.approach.status.phase is ApproachPhase.SETTLING
+    rig.run(5)
+    rig.see(toy(center_x=0.38, top=0.60))
+    rig.run(1)
+    assert rig.approach.status.phase is ApproachPhase.DRIVING
+    assert rig.motors.current.right > rig.motors.current.left  # toward the toy on the left
+
+
+def test_re_aiming_is_bounded() -> None:
+    rig = Rig(CONFIG.model_copy(update={"back_off_s": 0.3}))
+    for _ in range(200):  # the toy stays beside the grasp position whatever the robot does
+        rig.see(toy(center_x=0.36, top=0.67), age_s=0.0)
+        rig.run(1)
+    assert rig.approach.status.outcome is ApproachOutcome.OFF_CENTRE
+    assert rig.approach.status.back_offs == CONFIG.max_back_offs
+    assert rig.motors.current.is_stopped

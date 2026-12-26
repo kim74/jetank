@@ -16,7 +16,8 @@ instance's mask is ``sigmoid(coefficients @ prototypes)``, cropped to its box.
 
 The floor class (if configured) is not reported as detections: the masks of all floor
 instances are merged into one :class:`~jetank.domain.perception.FloorMask`. The other masks
-give each detection its aim point (:mod:`jetank.perception.aim`).
+give each detection its aim point (:mod:`jetank.perception.aim`), after cutting out the floor
+and shadows if the frame is at hand (:mod:`jetank.perception.toy_mask`).
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from jetank.domain.detection import BoundingBox, Detection
 from jetank.domain.perception import FloorMask, FrameAnalysis, NetworkOutputs
 from jetank.perception.aim import thickest_point
+from jetank.perception.toy_mask import without_floor
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -69,7 +71,11 @@ class YoloSettings(BaseModel):
 
 
 def decode(
-    outputs: NetworkOutputs, box: Letterbox, settings: YoloSettings, timestamp_s: float
+    outputs: NetworkOutputs,
+    box: Letterbox,
+    settings: YoloSettings,
+    timestamp_s: float,
+    image: NDArray[np.uint8] | None = None,
 ) -> FrameAnalysis:
     """What the model found, in normalised frame coordinates.
 
@@ -78,6 +84,7 @@ def decode(
         box: How the frame was placed in the network input.
         settings: Class names and thresholds.
         timestamp_s: Capture time of the frame.
+        image: The frame itself, to find each object's body more exactly than its mask does.
 
     Returns:
         The detections (best first, floor excluded) and, when the model segments and a
@@ -117,7 +124,8 @@ def decode(
         aim = None
         if protos is not None:
             masks = _masks(rows[[i], 4 + classes :], corners[[i]], protos, box, settings)
-            aim = thickest_point(masks[0])
+            mask = masks[0] if image is None else without_floor(masks[0], image)
+            aim = thickest_point(mask)
         x, y = box.to_frame(corners[i, [0, 2]], corners[i, [1, 3]])
         detections.append(
             Detection(

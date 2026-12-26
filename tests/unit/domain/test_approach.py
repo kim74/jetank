@@ -141,23 +141,30 @@ def test_line_slope_needs_two_points_at_different_times(
         line_slope(times, values)
 
 
-def test_a_toy_lying_across_has_to_come_closer() -> None:
-    """2026-12-26: stopped with its bottom edge at 0.87, the jaws closed in front of it."""
-    across = toy(top=0.66, height=0.21)
-    assert grasp_top(across, CONFIG) == pytest.approx(0.74)
+def with_body(track: Track, y: float) -> Track:
+    return track.model_copy(update={"aim": ImagePoint(x=track.box.center[0], y=y)})
+
+
+def test_a_toy_lying_across_has_to_come_closer_although_its_legs_reach_the_robot() -> None:
+    """2026-12-26: body at 0.76, legs down to 0.97; the jaws closed in front of the giraffe."""
+    across = with_body(toy(top=0.66, height=0.31), 0.76)
+    assert grasp_top(across, CONFIG) == pytest.approx(0.77)  # at most reach_extra farther
     assert not close_enough(across, CONFIG)
-    assert judge_stop(toy(top=0.74, height=0.21), CONFIG) is ApproachOutcome.REACHED
+    there = with_body(toy(top=0.73, height=0.27), 0.87)
+    assert judge_stop(there, CONFIG) is ApproachOutcome.REACHED
 
 
-def test_a_toy_reaching_toward_the_robot_stops_at_stop_top() -> None:
-    assert grasp_top(toy(top=0.66, height=0.34), CONFIG) == CONFIG.stop_top
+def test_a_toy_whose_body_is_near_the_robot_stops_at_stop_top() -> None:
+    assert grasp_top(with_body(toy(top=0.66), 0.90), CONFIG) == CONFIG.stop_top
 
 
-def test_the_extra_distance_is_bounded_and_can_be_switched_off() -> None:
-    flat = toy(top=0.66, height=0.02)
-    assert grasp_top(flat, CONFIG) == pytest.approx(CONFIG.stop_top + CONFIG.reach_extra)
+def test_without_an_outline_every_toy_stops_at_stop_top() -> None:
+    assert grasp_top(toy(top=0.66, height=0.1), CONFIG) == CONFIG.stop_top
+
+
+def test_the_extra_distance_can_be_switched_off() -> None:
     off = CONFIG.model_copy(update={"reach_extra": 0.0})
-    assert grasp_top(flat, off) == CONFIG.stop_top
+    assert grasp_top(with_body(toy(top=0.66), 0.70), off) == CONFIG.stop_top
 
 
 def test_steering_follows_the_aim_point_not_the_box() -> None:

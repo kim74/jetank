@@ -7,9 +7,10 @@ Unlike facing, the approach steers continuously: every fresh frame sets a new fo
 turn command (see :func:`~jetank.domain.approach.drive_toward`), slowing down as the toy's
 top edge nears the grasp zone. Once it reaches the zone's near side the robot stops, waits for
 a frame captured after it settled, and judges where it came to rest: still short drives on,
-too close reverses straight back over the ground just driven (at most ``max_back_offs``
-times, each at most ``back_off_s``) and looks again; otherwise the attempt ends (reached,
-overshot or off centre). The robot coasts 1-2 cm after the stop decision (2026-12-06, carpet).
+too close reverses straight back over the ground just driven and looks again; beside the toy
+reverses a little farther, to steer in again. Both together at most ``max_back_offs`` times,
+each at most ``back_off_s``; otherwise the attempt ends (reached, overshot or off centre).
+The robot coasts 1-2 cm after the stop decision (2026-12-06, carpet).
 
 :meth:`ApproachToy.step` never blocks; the caller calls it often (every 50 ms or so), from
 the same thread that ticks the drive watchdog. Between frames the last command is repeated,
@@ -65,7 +66,7 @@ class ApproachPhase(str, Enum):
     SETTLING = "settling"
     """Stopped at the grasp zone, waiting for a frame taken after the robot settled."""
     BACKING = "backing"
-    """Reversing a little after stopping too close."""
+    """Reversing a little after stopping too close or beside the toy."""
     DONE = "done"
 
 
@@ -78,7 +79,7 @@ class ApproachStatus(BaseModel):
         offset: Horizontal offset of the toy last seen (positive = left of target).
         top: Top edge of the toy's box last seen (the distance cue; larger = closer).
         track_id: The toy being approached, if any.
-        back_offs: Times the robot reversed after stopping too close.
+        back_offs: Times the robot reversed after stopping too close or beside the toy.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -137,6 +138,7 @@ class ApproachToy:
         self._window: _Window | None = None
         self._slow_windows = 0
         self._backing_until_s = 0.0
+        self._backing_room = 0.0
         self._status = ApproachStatus(phase=ApproachPhase.WAITING)
 
     @property
@@ -231,19 +233,31 @@ class ApproachToy:
     def _judge(self, target: Track, now: float) -> ApproachStatus:
         verdict = judge_stop(target, self._config)
         if (
-            verdict is ApproachOutcome.OVERSHOT
+            verdict in {ApproachOutcome.OVERSHOT, ApproachOutcome.OFF_CENTRE}
             and self._status.back_offs < self._config.max_back_offs
         ):
-            return self._back_off(now)
+            beside = verdict is ApproachOutcome.OFF_CENTRE
+            return self._back_off(now, self._config.reaim_back if beside else 0.0)
         if verdict is not None:
             detail = f"top {top_of(target):.3f}, offset {x_offset(target, self._config):+.3f}"
             return self._finish(verdict, detail)
         logger.debug("approach: stopped short (top %.3f), driving on", top_of(target))
         return self._drive_toward(target)
 
-    def _back_off(self, now: float) -> ApproachStatus:
-        """Reverse straight back, for at most ``back_off_s``, over ground just driven."""
-        logger.debug("approach: too close (top %.3f), backing off", self._status.top or 0.0)
+    def _back_off(self, now: float, room: float) -> ApproachStatus:
+        """Reverse straight back, for at most ``back_off_s``, over ground just driven.
+
+        Args:
+            now: Current time.
+            room: How far short of the grasp position to go, as top-edge distance.
+        """
+        logger.info(
+            "approach: %s (top %.3f, offset %+.3f), backing off",
+            "beside the toy" if room else "too close",
+            self._status.top or 0.0,
+            self._status.offset or 0.0,
+        )
+        self._backing_room = room
         self._command = back_off_command(self._config)
         self._drive.command(self._command)
         self._backing_until_s = now + self._config.back_off_s
@@ -253,7 +267,7 @@ class ApproachToy:
         return self._status
 
     def _keep_backing(self, target: Track, now: float) -> ApproachStatus:
-        if not backed_off_enough(target, self._config):
+        if not backed_off_enough(target, self._config, self._backing_room):
             if self._command is not None:
                 self._drive.command(self._command)
             return self._status

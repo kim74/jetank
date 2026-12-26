@@ -28,15 +28,18 @@ class ApproachConfig(BaseModel):
     Attributes:
         target_x: Where the toy's thickest part (its body; without an outline the middle of
             its box) is steered to, and must be at the end.
-        x_tolerance: The toy is aligned within ``target_x +- x_tolerance``.
+        x_tolerance: The toy is aligned within ``target_x +- x_tolerance``; beside it the robot
+            backs off and steers in again. Missed 0.06 to the left, lifted within 0.01
+            (2026-12-26, three grasps).
         stop_top: Top edge of the box with the toy in the grasp position (15 cm).
         top_tolerance: The toy is in the grasp zone within ``stop_top +- top_tolerance``
             (~0.02 per cm near the grasp position: +-0.025 is ~+-1.2 cm). The robot stops
             as soon as the top edge reaches ``stop_top - top_tolerance``; it coasts and the
             camera lags a little.
-        reach_bottom: Where the bottom edge (near side) must be for the jaws to reach the toy.
-            A toy lying across is flat in the image: stopped at ``stop_top`` its bottom edge
-            was at 0.87 and the jaws closed in front of it (2026-12-26).
+        reach_aim: How far down the image the toy's thickest part (its body) must be for the
+            jaws to reach it. It was at 0.86-0.93 in 12 of 13 lifts; with the giraffe lying across,
+            stopped at ``stop_top``, at 0.76, and the jaws closed in front of it (2026-12-26).
+            Not used without an outline.
         reach_extra: How far past ``stop_top`` the top edge may go for that (0.1 is ~4 cm);
             0 stops every toy at ``stop_top``.
         cruise_speed: Forward command far from the toy, before the drive limit scales it.
@@ -55,8 +58,10 @@ class ApproachConfig(BaseModel):
         back_speed: Reverse command when the robot stopped too close.
         back_off_s: Longest reverse per back-off; the robot only reverses over the 1-2 cm it
             has just driven (the camera cannot see behind it).
-        max_back_offs: Back-offs per approach; after these, too close ends as overshot.
-            0 never reverses.
+        reaim_back: Beside the toy the robot backs off until the top edge is this far short of
+            the grasp position (0.06 is ~3 cm), to have room to steer; at most ``back_off_s``.
+        max_back_offs: Back-offs per approach, for both reasons; after these, too close ends
+            as overshot and beside it as off centre. 0 never reverses.
         blind_s: Stop the tracks when no fresh sighting of the toy is this old (keep driving
             through a missed frame or two, never blind for long).
         lost_timeout_s: Give up if no confirmed toy is seen this long.
@@ -75,10 +80,10 @@ class ApproachConfig(BaseModel):
     model_config = SECTION
 
     target_x: float = Field(default=0.43, ge=0.1, le=0.9)
-    x_tolerance: float = Field(default=0.08, gt=0.0, le=0.3)
+    x_tolerance: float = Field(default=0.04, gt=0.0, le=0.3)
     stop_top: float = Field(default=0.67, ge=0.2, le=0.95)
     top_tolerance: float = Field(default=0.025, gt=0.0, le=0.2)
-    reach_bottom: float = Field(default=0.95, ge=0.5, le=1.0)
+    reach_aim: float = Field(default=0.88, ge=0.5, le=1.0)
     reach_extra: float = Field(default=0.1, ge=0.0, le=0.2)
     cruise_speed: float = Field(default=1.0, gt=0.0, le=1.0)
     slow_speed: float = Field(default=0.5, gt=0.0, le=1.0)
@@ -87,6 +92,7 @@ class ApproachConfig(BaseModel):
     max_steer: float = Field(default=0.4, ge=0.0, le=1.0)
     back_speed: float = Field(default=0.5, gt=0.0, le=1.0)
     back_off_s: float = Field(default=1.0, gt=0.0, le=3.0)
+    reaim_back: float = Field(default=0.06, ge=0.0, le=0.2)
     max_back_offs: int = Field(default=2, ge=0, le=5)
     blind_s: float = Field(default=0.3, gt=0.0, le=2.0)
     lost_timeout_s: float = Field(default=1.5, gt=0.0, le=30.0)

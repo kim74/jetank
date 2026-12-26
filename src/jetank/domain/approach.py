@@ -56,11 +56,14 @@ def x_offset(track: Track, config: ApproachConfig) -> float:
 def grasp_top(track: Track, config: ApproachConfig) -> float:
     """Where the top edge must be for the jaws to reach the toy: ``stop_top`` or lower.
 
-    The top edge is the toy's far side. A toy lying across the view is flat in the image: with
-    its far side at ``stop_top`` its near side is still beyond the jaws. It has to come closer,
-    until its bottom edge is at ``reach_bottom``, by at most ``reach_extra``.
+    The top edge is the toy's far side. The body of a toy lying across the view is close to it:
+    with the far side at ``stop_top`` the body is still beyond the jaws. It has to come closer,
+    until the body is at ``reach_aim``, by at most ``reach_extra``. The bottom edge does not
+    tell: legs or a shadow may reach toward the robot.
     """
-    wanted = config.reach_bottom - track.box.height
+    if track.aim is None:
+        return config.stop_top
+    wanted = config.reach_aim - (track.aim.y - top_of(track))
     return min(config.stop_top + config.reach_extra, max(config.stop_top, wanted))
 
 
@@ -96,9 +99,9 @@ def back_off_command(config: ApproachConfig) -> DriveCommand:
     return DriveCommand(linear=-config.back_speed, angular=0.0)
 
 
-def backed_off_enough(track: Track, config: ApproachConfig) -> bool:
-    """True once the top edge is back at :func:`grasp_top` or farther: stop reversing."""
-    return remaining(track, config) >= 0.0
+def backed_off_enough(track: Track, config: ApproachConfig, room: float = 0.0) -> bool:
+    """True once the top edge is ``room`` short of :func:`grasp_top` or farther: stop reversing."""
+    return remaining(track, config) >= room
 
 
 def judge_stop(track: Track, config: ApproachConfig) -> ApproachOutcome | None:
