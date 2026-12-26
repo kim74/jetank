@@ -63,6 +63,30 @@ def save_new(directory: Path, record: R, jpeg: bytes | None, kind: str) -> R:
     return record
 
 
+def save_extra_image(directory: Path, name: str, jpeg: bytes, kind: str) -> None:
+    """Write a further image of a new record, creating ``directory`` if needed.
+
+    Call it before :func:`save_new`, so that a record never names an image that is missing.
+
+    Args:
+        directory: Where the record goes.
+        name: File name, built from the record ID.
+        jpeg: The camera image.
+        kind: What the record is, for messages.
+
+    Raises:
+        StorageError: The file exists already or cannot be written.
+    """
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with (directory / name).open("xb") as image:
+            image.write(jpeg)
+    except FileExistsError as exc:
+        raise StorageError(f"image {name} of {kind} already exists") from exc
+    except OSError as exc:
+        raise StorageError(f"could not save {kind} image in {directory}: {exc}") from exc
+
+
 def load_all(directory: Path, model: type[R], kind: str) -> list[R]:
     """Every record in ``directory``, oldest first; unreadable files are skipped with a warning.
 

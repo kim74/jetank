@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from jetank.domain.detection import BoundingBox
 from jetank.domain.records import ImageRecord, LabelName
+from jetank.domain.servo import ArmPose
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -83,6 +84,29 @@ def toy_at_spot(tracks: Iterable[Track], label: str, config: GraspConfig) -> boo
     return False
 
 
+def worth_retrying(outcome: GraspOutcome, toy_left_on_floor: bool | None) -> bool:
+    """Whether to try again: only a miss with the toy seen on the floor.
+
+    The jaws alone never justify a retry: on thin parts they stop where empty jaws stop, so a
+    toy may be in them. Failures, timeouts and cancellations end the run.
+    """
+    return outcome is GraspOutcome.MISSED and toy_left_on_floor is True
+
+
+class GraspSubject(BaseModel):
+    """What the operator says is being grasped, and on what.
+
+    Attributes:
+        animal: Which toy, or ``unknown``.
+        floor: Floor type, e.g. ``tile`` or ``carpet``; ``None`` if not given.
+    """
+
+    model_config = _VALUE_OBJECT
+
+    animal: LabelName = UNKNOWN_ANIMAL
+    floor: LabelName | None = None
+
+
 def judge_grasp(toy_left_on_floor: bool | None, lifted_jaws: JawReading | None) -> GraspOutcome:
     """The outcome from the camera check and the jaws after lifting.
 
@@ -114,6 +138,10 @@ class GraspAttempt(ImageRecord):
         toy_left_on_floor: The camera's verdict after lifting; ``None`` if it could not judge.
         outcome: How the attempt ended.
         detail: Why, for failures; free text.
+        try_number: 1 for the first grasp of a run, 2 for the first retry, and so on.
+        floor: Floor type, as named by the operator; ``None`` if not given.
+        grasp_pose: The arm pose the jaws closed in; ``None`` in records before 2026-12-26.
+        lifted_image_file: Name of the image taken in the carry pose after lifting, if any.
     """
 
     animal: LabelName = UNKNOWN_ANIMAL
@@ -124,3 +152,7 @@ class GraspAttempt(ImageRecord):
     toy_left_on_floor: bool | None = None
     outcome: GraspOutcome
     detail: str = ""
+    try_number: int = Field(default=1, ge=1)
+    floor: LabelName | None = None
+    grasp_pose: ArmPose | None = None
+    lifted_image_file: str | None = None

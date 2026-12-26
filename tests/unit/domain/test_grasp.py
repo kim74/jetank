@@ -14,6 +14,7 @@ from jetank.domain.grasp import (
     JawReading,
     judge_grasp,
     toy_at_spot,
+    worth_retrying,
 )
 
 CONFIG = GraspConfig(check_x=0.43, check_top=0.67, check_tolerance=0.1)
@@ -101,3 +102,21 @@ def test_attempts_default_to_an_unknown_animal_and_refuse_odd_names() -> None:
             animal="../cow",
             outcome=GraspOutcome.MISSED,
         )
+
+
+@pytest.mark.parametrize(
+    ("outcome", "toy_left", "retry"),
+    [
+        (GraspOutcome.MISSED, True, True),
+        (GraspOutcome.MISSED, None, False),  # only the jaws said so
+        (GraspOutcome.HELD_THIN, False, False),
+        (GraspOutcome.HELD, False, False),
+        (GraspOutcome.FAILED, None, False),
+        (GraspOutcome.TIMED_OUT, True, False),
+        (GraspOutcome.CANCELLED, True, False),
+    ],
+)
+def test_only_a_miss_the_camera_confirmed_is_tried_again(
+    outcome: GraspOutcome, toy_left: bool | None, retry: bool
+) -> None:
+    assert worth_retrying(outcome, toy_left) is retry

@@ -40,6 +40,38 @@ def test_attempts_go_to_a_folder_per_animal(tmp_path: Path) -> None:
     assert memory.load("Cow ") == memory.load("cow")
 
 
+def test_the_image_after_lifting_is_saved_next_to_the_first(tmp_path: Path) -> None:
+    memory = GraspMemoryDirectory(tmp_path)
+    saved = memory.save(attempt("cow", 1), b"before", b"after")
+    assert saved.lifted_image_file == f"{saved.record_id}-lifted.jpg"
+    assert (tmp_path / "cow" / saved.lifted_image_file).read_bytes() == b"after"
+    assert memory.load("cow") == [saved]
+    with pytest.raises(StorageError, match="already exists"):
+        memory.save(attempt("cow", 1), b"before", b"after")
+
+
+def test_an_image_that_cannot_be_written_raises_a_storage_error(tmp_path: Path) -> None:
+    (tmp_path / "cow").write_text("a file, not a folder", encoding="utf-8")
+    with pytest.raises(StorageError):
+        GraspMemoryDirectory(tmp_path).save(attempt("cow", 1), None, b"after")
+
+
+def test_records_from_before_the_extra_fields_still_load(tmp_path: Path) -> None:
+    (tmp_path / "cow").mkdir()
+    (tmp_path / "cow" / "20261206-160001-000000.json").write_text(
+        '{"record_id": "20261206-160001-000000", "recorded_at": "2026-12-06T16:00:01+01:00",'
+        ' "animal": "cow", "outcome": "held_thin"}',
+        encoding="utf-8",
+    )
+    (old,) = GraspMemoryDirectory(tmp_path).load("cow")
+    assert (old.try_number, old.floor, old.grasp_pose, old.lifted_image_file) == (
+        1,
+        None,
+        None,
+        None,
+    )
+
+
 def test_an_empty_memory_knows_no_animals(tmp_path: Path) -> None:
     memory = GraspMemoryDirectory(tmp_path / "nothing yet")
     assert memory.animals() == []

@@ -1,5 +1,6 @@
 """
-Grasp attempts as files: ``<root>/<animal>/<record_id>.json`` plus ``.jpg``.
+Grasp attempts as files: ``<root>/<animal>/<record_id>.json`` plus ``.jpg`` (before)
+and ``-lifted.jpg`` (after lifting).
 
 Layer: drivers
 
@@ -41,8 +42,15 @@ class GraspMemoryDirectory:
     def root(self) -> Path:
         return self._root
 
-    def save(self, attempt: GraspAttempt, jpeg: bytes | None) -> GraspAttempt:
-        return record_files.save_new(self._root / attempt.animal, attempt, jpeg, _KIND)
+    def save(
+        self, attempt: GraspAttempt, jpeg: bytes | None, lifted_jpeg: bytes | None = None
+    ) -> GraspAttempt:
+        directory = self._root / attempt.animal
+        if lifted_jpeg is not None:
+            name = f"{attempt.record_id}-lifted.jpg"
+            record_files.save_extra_image(directory, name, lifted_jpeg, _KIND)
+            attempt = attempt.model_copy(update={"lifted_image_file": name})
+        return record_files.save_new(directory, attempt, jpeg, _KIND)
 
     def load(self, animal: str) -> list[GraspAttempt]:
         try:

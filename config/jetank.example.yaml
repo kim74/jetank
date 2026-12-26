@@ -194,6 +194,9 @@ grasp:                    # M4 `jetank grasp --animal cow`: approach, grasp, che
   check_timeout_s: 2.0    # no fresh frames in this long: the jaws decide alone
   put_back: true          # set a lifted toy down where it was and go back to search
   time_limit_s: 40
+  max_tries: 3            # grasps per run; only a miss the camera confirmed is tried again (1 = never)
+  retry_back_speed: 0.5   # before trying again: reverse straight back at this command...
+  retry_back_s: 1.0       # ...for this long (the camera cannot see behind: keep it short)
   memory_directory: data/grasp_memory  # one folder per animal; photos: keep out of git
 
 events:

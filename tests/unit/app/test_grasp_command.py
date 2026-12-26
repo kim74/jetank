@@ -1,21 +1,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 import pytest
 
 from jetank.app import grasp_command
 from jetank.app.cli import main
-from jetank.app.grasp_command import animal_name, describe, grasp_once, grasp_poses
+from jetank.app.grasp_attempt import describe, grasp_once, grasp_with_retries
+from jetank.app.grasp_command import grasp_poses, label_name, with_tries
 from jetank.app.grasp_rig import GraspingRig
 from jetank.config.settings import DriveConfig, JetankSettings
 from jetank.control.arm import ArmController
 from jetank.control.drive import DriveController
 from jetank.control.grasp import GraspPhase, GraspStatus
 from jetank.control.gripper import GripperController
-from jetank.domain.grasp import GraspOutcome, JawReading
+from jetank.domain.grasp import GraspAttempt, GraspOutcome, GraspSubject, JawReading
+from jetank.domain.perception import PerceptionFault, PerceptionSnapshot
 from jetank.drivers.fake import FakeClock, FakeMotorDriver, FakeServo
 from jetank.drivers.grasp_memory_directory import GraspMemoryDirectory
 from jetank.errors import JetankError
@@ -25,15 +27,22 @@ from tests.unit.control.test_grasp import GRIPPER, JOINTS, POSES, JawsBus
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from jetank.domain.perception import PerceptionSnapshot
 
 CARRY_SHOULDER = 749
 
 
 def test_animal_names_are_normalised_or_refused() -> None:
-    assert animal_name(" Cow ") == "cow"
+    assert label_name(" Cow ", "--animal") == "cow"
     with pytest.raises(JetankError, match="invalid --animal"):
-        animal_name("../cow")
+        label_name("../cow", "--animal")
+
+
+def test_tries_replace_the_configured_number_within_its_limits() -> None:
+    settings = JetankSettings()
+    assert with_tries(settings, None) is settings
+    assert with_tries(settings, 1).grasp.max_tries == 1
+    with pytest.raises(JetankError, match="invalid --tries 0"):
+        with_tries(settings, 0)
 
 
 def test_describe_each_phase() -> None:
@@ -59,15 +68,32 @@ def test_describe_each_phase() -> None:
 
 @dataclass
 class LiftableWorld:
-    """The driving world, without the toy while the arm holds it up (if it is lifted)."""
+    """The driving world, without the toy while the arm holds it up (if it is lifted).
+
+    With ``lifts``, the first ``misses`` grasps leave the toy on the floor.
+    """
 
     world: DrivingWorld
     bus: JawsBus
     lifts: bool
+    misses: int = 0
+    grasps: int = 0
+    fail_after_grasps: int | None = None
+    _carrying: bool = False
 
     def snapshot(self) -> PerceptionSnapshot:
         snapshot = self.world.snapshot()
-        if self.lifts and self.bus.servos[2].position == CARRY_SHOULDER:
+        carrying = self.bus.servos[2].position == CARRY_SHOULDER
+        self.grasps += carrying and not self._carrying
+        self._carrying = carrying
+        if self.grasps == self.fail_after_grasps and self.world.motors.current.left < 0:
+            return PerceptionSnapshot(
+                taken_s=snapshot.taken_s,
+                max_age_s=0.5,
+                fault=PerceptionFault.STOPPED,
+                fault_detail="broken",
+            )
+        if self.lifts and carrying and self.grasps > self.misses:
             return snapshot.model_copy(update={"tracks": ()})
         return snapshot
 
@@ -83,7 +109,13 @@ def settings_for_the_simulation(tmp_path: Path) -> JetankSettings:
     )
 
 
-def simulated_rig(lifts: bool, jaws_stop_at: int, bearing_deg: float = 0.0) -> GraspingRig:
+def simulated_rig(
+    lifts: bool,
+    jaws_stop_at: int,
+    bearing_deg: float = 0.0,
+    misses: int = 0,
+    fail_after_grasps: int | None = None,
+) -> GraspingRig:
     clock = FakeClock(100.0)
     motors = FakeMotorDriver()
     bus = JawsBus(
@@ -92,11 +124,11 @@ def simulated_rig(lifts: bool, jaws_stop_at: int, bearing_deg: float = 0.0) -> G
     )
     world = DrivingWorld(clock, motors, distance_cm=60.0, bearing_deg=bearing_deg)
     return GraspingRig(
-        perception=LiftableWorld(world, bus, lifts),
+        perception=LiftableWorld(world, bus, lifts, misses, fail_after_grasps=fail_after_grasps),
         drive=DriveController(motors, clock, DriveConfig(max_speed=0.5)),
         arm=ArmController(bus, JOINTS, 150.0),
         gripper=GripperController(bus, GRIPPER, 0.8, 0.5),
-        jpeg=lambda: b"jpeg",
+        jpeg=lambda: b"carry" if bus.servos[2].position == CARRY_SHOULDER else b"jpeg",
     )
 
 
@@ -110,7 +142,7 @@ def run_once(rig: GraspingRig, tmp_path: Path, animal: str = "cow") -> tuple[obj
         settings,
         POSES,
         "toy_animal",
-        animal,
+        GraspSubject(animal=animal, floor="tile"),
         clock,
         clock.advance,
         GraspMemoryDirectory(tmp_path / "memory"),
@@ -130,6 +162,12 @@ def test_grasp_once_approaches_grasps_and_saves_a_held_attempt(tmp_path: Path) -
     assert saved[0].approach == "reached"
     assert saved[0].toy_box is not None
     assert (tmp_path / "memory" / "cow" / f"{saved[0].record_id}.jpg").read_bytes() == b"jpeg"
+    assert saved[0].lifted_image_file == f"{saved[0].record_id}-lifted.jpg"
+    lifted = tmp_path / "memory" / "cow" / saved[0].lifted_image_file
+    assert lifted.read_bytes() == b"carry"
+    assert saved[0].grasp_pose == POSES.grasp
+    assert saved[0].floor == "tile"
+    assert saved[0].try_number == 1
     assert any(line.startswith("driving") for line in lines)
     assert "held (jaws 798, holding; toy off the floor)" in lines
     assert lines[-1] == f"saved attempt {saved[0].record_id} for 'cow'"
@@ -150,6 +188,71 @@ def test_grasp_once_does_not_grasp_without_reaching_the_toy(tmp_path: Path) -> N
     assert attempt is None
     assert lines[-1] == "not grasping: approach ended -"
     assert GraspMemoryDirectory(tmp_path / "memory").animals() == []
+
+
+def run_with_retries(
+    rig: GraspingRig, tmp_path: Path, max_tries: int = 3
+) -> tuple[GraspAttempt | None, list[GraspAttempt], list[str]]:
+    settings = with_tries(settings_for_the_simulation(tmp_path), max_tries)
+    clock = rig.drive._clock  # the simulation's clock
+    assert isinstance(clock, FakeClock)
+    lines: list[str] = []
+    memory = GraspMemoryDirectory(tmp_path / "memory")
+    start = datetime(2026, 12, 26, 17, 0, tzinfo=timezone.utc)
+    last = grasp_with_retries(
+        rig,
+        settings,
+        POSES,
+        "toy_animal",
+        GraspSubject(animal="cow"),
+        clock,
+        clock.advance,
+        memory,
+        lambda: start + timedelta(seconds=clock.monotonic()),
+        lines.append,
+    )
+    assert not rig.drive.is_moving
+    return last, memory.load("cow"), lines
+
+
+def test_a_confirmed_miss_backs_off_and_is_tried_again(tmp_path: Path) -> None:
+    rig = simulated_rig(lifts=True, jaws_stop_at=655, misses=1)
+    last, saved, lines = run_with_retries(rig, tmp_path)
+    assert [a.outcome for a in saved] == [GraspOutcome.MISSED, GraspOutcome.HELD_THIN]
+    assert [a.try_number for a in saved] == [1, 2]
+    assert last == saved[-1]
+    assert "backing off for try 2 of 3" in lines
+    assert isinstance(rig.perception, LiftableWorld)
+    assert rig.perception.world.reversed_cm > 5.0  # 1 s at 0.5 x 0.5 of 40 cm/s
+
+
+def test_a_thin_lift_is_not_tried_again(tmp_path: Path) -> None:
+    rig = simulated_rig(lifts=True, jaws_stop_at=655)
+    _, saved, _ = run_with_retries(rig, tmp_path)
+    assert [a.outcome for a in saved] == [GraspOutcome.HELD_THIN]
+
+
+def test_retries_end_after_max_tries(tmp_path: Path) -> None:
+    rig = simulated_rig(lifts=False, jaws_stop_at=655)
+    last, saved, lines = run_with_retries(rig, tmp_path, max_tries=2)
+    assert [a.try_number for a in saved] == [1, 2]
+    assert last is not None
+    assert last.outcome is GraspOutcome.MISSED
+    assert lines[-1] == "giving up on 'cow' after 2 missed"
+
+
+def test_one_try_never_reverses(tmp_path: Path) -> None:
+    rig = simulated_rig(lifts=False, jaws_stop_at=655)
+    _, saved, lines = run_with_retries(rig, tmp_path, max_tries=1)
+    assert len(saved) == 1
+    assert not any(line.startswith("backing off") for line in lines)
+
+
+def test_a_camera_failure_while_backing_off_ends_the_run(tmp_path: Path) -> None:
+    rig = simulated_rig(lifts=False, jaws_stop_at=655, fail_after_grasps=1)
+    last, saved, lines = run_with_retries(rig, tmp_path)
+    assert saved == [last]
+    assert lines[-1] == "not trying again: the camera or the model failed"
 
 
 # --- the command, end to end with the fake camera, model, motors and servos ---
@@ -199,6 +302,16 @@ def test_grasp_refuses_an_odd_animal_name(
     assert "invalid --animal" in capsys.readouterr().err
 
 
+def test_grasp_refuses_an_odd_floor_name_and_number_of_tries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = str(fake_config(tmp_path))
+    assert main(["--config", config, "grasp", "--floor", "a/b"]) == 1
+    assert "invalid --floor" in capsys.readouterr().err
+    assert main(["--config", config, "grasp", "--tries", "0"]) == 1
+    assert "invalid --tries" in capsys.readouterr().err
+
+
 def test_grasp_needs_every_pose(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     config = fake_config(
         tmp_path, POSES_YAML.replace("    carry: {positions: {camera_tilt: 560}}\n", "")
@@ -220,7 +333,7 @@ def test_grasp_repeats_until_quit_and_exits_0_after_a_lift(
         calls.append("attempt")
         return type("Attempt", (), {"outcome": next(outcomes)})()
 
-    monkeypatch.setattr(grasp_command, "grasp_once", fake_once)
+    monkeypatch.setattr(grasp_command, "grasp_with_retries", fake_once)
     argv = ["--config", str(fake_config(tmp_path)), "grasp", "--repeat"]
     assert main(argv) == 0
     assert calls == ["attempt", "attempt"]
@@ -231,7 +344,7 @@ def test_grasp_ctrl_c_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     def interrupted(*args: object, **kwargs: object) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(grasp_command, "grasp_once", interrupted)
+    monkeypatch.setattr(grasp_command, "grasp_with_retries", interrupted)
     assert main(["--config", str(fake_config(tmp_path)), "grasp"]) == 2
 
 
@@ -241,7 +354,7 @@ def test_grasp_quits_on_end_of_input(tmp_path: Path, monkeypatch: pytest.MonkeyP
         raise EOFError
 
     monkeypatch.setattr("builtins.input", no_input)
-    monkeypatch.setattr(grasp_command, "grasp_once", lambda *args, **kwargs: None)
+    monkeypatch.setattr(grasp_command, "grasp_with_retries", lambda *args, **kwargs: None)
     assert main(["--config", str(fake_config(tmp_path)), "grasp", "--repeat"]) == 2
 
 

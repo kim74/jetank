@@ -14,11 +14,14 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class GraspMemory(Protocol):
-    def save(self, attempt: GraspAttempt, jpeg: bytes | None) -> GraspAttempt:
-        """Persist ``attempt`` under its animal, with the camera image taken before it.
+    def save(
+        self, attempt: GraspAttempt, jpeg: bytes | None, lifted_jpeg: bytes | None = None
+    ) -> GraspAttempt:
+        """Persist ``attempt`` under its animal, with the camera images before and after lifting.
 
         Returns:
-            The attempt as stored, with ``image_file`` set when an image was saved.
+            The attempt as stored, with ``image_file`` and ``lifted_image_file`` set for the
+            images that were saved.
 
         Raises:
             StorageError: The attempt could not be written, or its ID is already taken.

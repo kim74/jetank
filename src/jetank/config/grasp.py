@@ -40,7 +40,12 @@ class GraspConfig(BaseModel):
         check_timeout_s: Give up judging with the camera after this long; the jaws decide.
         put_back: After a successful grasp put the toy back down where it was (testing M4
             without a drop-off).
-        time_limit_s: Give up after this long in total.
+        time_limit_s: Give up on one grasp after this long in total.
+        max_tries: Grasps per run, the first included. Only a miss the camera confirmed (toy
+            still on the floor) is tried again; 1 never retries.
+        retry_back_speed: Reverse command before trying again, before the drive limit scales it.
+        retry_back_s: How long to reverse, over ground just driven (the camera cannot see
+            behind the robot, so keep it short).
         memory_directory: Every attempt is saved here, one folder per animal (photos: keep
             them out of git).
     """
@@ -62,4 +67,7 @@ class GraspConfig(BaseModel):
     check_timeout_s: float = Field(default=2.0, gt=0.0, le=10.0)
     put_back: bool = True
     time_limit_s: float = Field(default=40.0, gt=0.0, le=300.0)
+    max_tries: int = Field(default=3, ge=1, le=10)
+    retry_back_speed: float = Field(default=0.5, gt=0.0, le=1.0)
+    retry_back_s: float = Field(default=1.0, gt=0.0, le=3.0)
     memory_directory: Path = Path("data/grasp_memory")
