@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from jetank.domain.detection import BoundingBox
+from jetank.domain.detection import BoundingBox, ImagePoint
 from jetank.domain.records import ImageRecord, LabelName
 from jetank.domain.servo import ArmPose
 
@@ -70,6 +70,7 @@ class JawReading(BaseModel):
 def toy_at_spot(tracks: Iterable[Track], label: str, config: GraspConfig) -> bool:
     """Whether a toy with ``label`` is at the spot where the grasped toy lay.
 
+    A toy closer than the spot (lower in the image) is on the floor too; a held one is higher.
     Unconfirmed tracks count too: after a miss the toy may have been pushed and re-found.
     Weak detections (below ``check_confidence``) do not: they may be a held toy's shadow.
     """
@@ -79,7 +80,7 @@ def toy_at_spot(tracks: Iterable[Track], label: str, config: GraspConfig) -> boo
         x = track.box.center[0]
         if (
             abs(x - config.check_x) <= config.check_tolerance
-            and abs(track.box.y1 - config.check_top) <= config.check_tolerance
+            and track.box.y1 >= config.check_top - config.check_tolerance
         ):
             return True
     return False
@@ -133,6 +134,8 @@ class GraspAttempt(ImageRecord):
     Attributes (besides those of :class:`~jetank.domain.records.ImageRecord`):
         animal: Which toy, as named by the operator, or ``unknown``.
         toy_box: The toy's box in the search pose before grasping; ``None`` if not seen.
+        toy_aim: Where the robot aimed on the toy (its thickest part); ``None`` if not seen or
+            without an outline.
         approach: How the approach ended, e.g. ``reached`` or ``off_centre``.
         closed_jaws: Where the jaws stopped after closing; ``None`` if not reached.
         lifted_jaws: Where they were after lifting; ``None`` if not reached.
@@ -147,6 +150,7 @@ class GraspAttempt(ImageRecord):
 
     animal: LabelName = UNKNOWN_ANIMAL
     toy_box: BoundingBox | None = None
+    toy_aim: ImagePoint | None = None
     approach: str = ""
     closed_jaws: JawReading | None = None
     lifted_jaws: JawReading | None = None

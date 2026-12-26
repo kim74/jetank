@@ -68,7 +68,7 @@ class TurnPulse(BaseModel):
 
 def offset_of(track: Track, target_x: float) -> float:
     """Horizontal offset of the toy from the target position; positive = toy is to the left."""
-    return target_x - track.box.center[0]
+    return target_x - track.aim_x
 
 
 def pulse_for(offset: float, config: FacingConfig) -> TurnPulse | None:

@@ -136,6 +136,7 @@ def grasp_once(
         recorded_at=moment,
         animal=subject.animal,
         toy_box=None if toy is None else toy.box,
+        toy_aim=None if toy is None else toy.aim,
         approach=approached.value,
         closed_jaws=status.closed_jaws,
         lifted_jaws=status.lifted_jaws,

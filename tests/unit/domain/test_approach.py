@@ -10,13 +10,14 @@ from jetank.domain.approach import (
     ApproachOutcome,
     close_enough,
     drive_toward,
+    grasp_top,
     judge_stop,
     line_slope,
     remaining,
     top_of,
     x_offset,
 )
-from jetank.domain.detection import BoundingBox, Track
+from jetank.domain.detection import BoundingBox, ImagePoint, Track
 
 CONFIG = ApproachConfig(
     target_x=0.45,
@@ -31,8 +32,8 @@ CONFIG = ApproachConfig(
 )
 
 
-def toy(center_x: float = 0.45, top: float = 0.5) -> Track:
-    box = BoundingBox(x1=center_x - 0.04, y1=top, x2=center_x + 0.04, y2=min(1.0, top + 0.2))
+def toy(center_x: float = 0.45, top: float = 0.5, height: float = 0.4) -> Track:
+    box = BoundingBox(x1=center_x - 0.04, y1=top, x2=center_x + 0.04, y2=min(1.0, top + height))
     return Track(
         track_id=1,
         label="toy_animal",
@@ -138,3 +139,27 @@ def test_line_slope_needs_two_points_at_different_times(
 ) -> None:
     with pytest.raises(ValueError, match="point"):
         line_slope(times, values)
+
+
+def test_a_toy_lying_across_has_to_come_closer() -> None:
+    """2026-12-26: stopped with its bottom edge at 0.87, the jaws closed in front of it."""
+    across = toy(top=0.66, height=0.21)
+    assert grasp_top(across, CONFIG) == pytest.approx(0.74)
+    assert not close_enough(across, CONFIG)
+    assert judge_stop(toy(top=0.74, height=0.21), CONFIG) is ApproachOutcome.REACHED
+
+
+def test_a_toy_reaching_toward_the_robot_stops_at_stop_top() -> None:
+    assert grasp_top(toy(top=0.66, height=0.34), CONFIG) == CONFIG.stop_top
+
+
+def test_the_extra_distance_is_bounded_and_can_be_switched_off() -> None:
+    flat = toy(top=0.66, height=0.02)
+    assert grasp_top(flat, CONFIG) == pytest.approx(CONFIG.stop_top + CONFIG.reach_extra)
+    off = CONFIG.model_copy(update={"reach_extra": 0.0})
+    assert grasp_top(flat, off) == CONFIG.stop_top
+
+
+def test_steering_follows_the_aim_point_not_the_box() -> None:
+    giraffe = toy(center_x=0.45).model_copy(update={"aim": ImagePoint(x=0.35, y=0.9)})
+    assert x_offset(giraffe, CONFIG) == pytest.approx(0.1)

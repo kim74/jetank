@@ -26,13 +26,19 @@ class ApproachConfig(BaseModel):
     toy lies than on the last centimetre. The toy was still between the jaws at x +0.057.
 
     Attributes:
-        target_x: Where the toy's box centre is steered to, and must be at the end.
+        target_x: Where the toy's thickest part (its body; without an outline the middle of
+            its box) is steered to, and must be at the end.
         x_tolerance: The toy is aligned within ``target_x +- x_tolerance``.
         stop_top: Top edge of the box with the toy in the grasp position (15 cm).
         top_tolerance: The toy is in the grasp zone within ``stop_top +- top_tolerance``
             (~0.02 per cm near the grasp position: +-0.025 is ~+-1.2 cm). The robot stops
             as soon as the top edge reaches ``stop_top - top_tolerance``; it coasts and the
             camera lags a little.
+        reach_bottom: Where the bottom edge (near side) must be for the jaws to reach the toy.
+            A toy lying across is flat in the image: stopped at ``stop_top`` its bottom edge
+            was at 0.87 and the jaws closed in front of it (2026-12-26).
+        reach_extra: How far past ``stop_top`` the top edge may go for that (0.1 is ~4 cm);
+            0 stops every toy at ``stop_top``.
         cruise_speed: Forward command far from the toy, before the drive limit scales it.
             The robot is slow (2026-12-06, carpet: ~1.5 cm/s at track power 0.4, near the
             carpet's dead zone of ~0.2), so overshooting is no concern.
@@ -72,6 +78,8 @@ class ApproachConfig(BaseModel):
     x_tolerance: float = Field(default=0.08, gt=0.0, le=0.3)
     stop_top: float = Field(default=0.67, ge=0.2, le=0.95)
     top_tolerance: float = Field(default=0.025, gt=0.0, le=0.2)
+    reach_bottom: float = Field(default=0.95, ge=0.5, le=1.0)
+    reach_extra: float = Field(default=0.1, ge=0.0, le=0.2)
     cruise_speed: float = Field(default=1.0, gt=0.0, le=1.0)
     slow_speed: float = Field(default=0.5, gt=0.0, le=1.0)
     slow_from: float = Field(default=0.15, ge=0.0, le=0.8)

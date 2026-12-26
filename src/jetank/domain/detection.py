@@ -69,14 +69,29 @@ class BoundingBox(BaseModel):
         return intersection / union if union > 0.0 else 0.0
 
 
+class ImagePoint(BaseModel):
+    """A point in normalised frame coordinates."""
+
+    model_config = _VALUE_OBJECT
+
+    x: Unit
+    y: Unit
+
+
 class Detection(BaseModel):
-    """One object found in one frame."""
+    """One object found in one frame.
+
+    Attributes:
+        aim: Middle of its thickest part (the body, not legs or neck); ``None`` if the model
+            gives no outline.
+    """
 
     model_config = _VALUE_OBJECT
 
     label: str = Field(min_length=1)
     confidence: Unit
     box: BoundingBox
+    aim: ImagePoint | None = None
 
 
 class Track(BaseModel):
@@ -87,6 +102,7 @@ class Track(BaseModel):
         hits: Number of frames in which the object was matched.
         first_seen_s / last_seen_s: Monotonic timestamps of the first and latest match.
         confirmed: True once ``hits`` reached the tracker's confirmation threshold.
+        aim: Middle of its thickest part, if the model gives outlines.
     """
 
     model_config = _VALUE_OBJECT
@@ -99,6 +115,12 @@ class Track(BaseModel):
     first_seen_s: float
     last_seen_s: float
     confirmed: bool = False
+    aim: ImagePoint | None = None
+
+    @property
+    def aim_x(self) -> float:
+        """Horizontal position to steer to: the thickest part, else the middle of the box."""
+        return self.box.center[0] if self.aim is None else self.aim.x
 
 
 class IntruderEvent(BaseModel):

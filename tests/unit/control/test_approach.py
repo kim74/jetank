@@ -32,8 +32,8 @@ TICK_S = 0.05
 GRASP_CM = 4.8 / (ApproachConfig().stop_top - 0.35)
 
 
-def toy(center_x: float = 0.45, top: float = 0.5, track_id: int = 1) -> Track:
-    box = BoundingBox(x1=center_x - 0.04, y1=top, x2=center_x + 0.04, y2=min(1.0, top + 0.2))
+def toy(center_x: float = 0.45, top: float = 0.5, track_id: int = 1, height: float = 0.4) -> Track:
+    box = BoundingBox(x1=center_x - 0.04, y1=top, x2=center_x + 0.04, y2=min(1.0, top + height))
     return Track(
         track_id=track_id,
         label="toy_animal",
@@ -56,8 +56,10 @@ class Rig:
 
     def see(self, *tracks: Track, age_s: float = 0.03) -> None:
         now = self.clock.monotonic()
+        frame_s = now - age_s
+        seen = tuple(t.model_copy(update={"last_seen_s": frame_s}) for t in tracks)
         self.feed.current = PerceptionSnapshot(
-            taken_s=now, frame_s=now - age_s, analysed_s=now, tracks=tracks, max_age_s=0.5
+            taken_s=now, frame_s=frame_s, analysed_s=now, tracks=seen, max_age_s=0.5
         )
 
     def run(self, steps: int) -> None:
@@ -359,3 +361,25 @@ def test_one_slow_window_alone_is_not_a_stall() -> None:
         rig.see(toy(top=top), age_s=0.0)
         rig.run(1)
     assert rig.approach.status.outcome is None
+
+
+def test_a_toy_the_tracker_only_remembers_does_not_keep_the_robot_driving() -> None:
+    rig = Rig()
+    rig.see(toy(top=0.45))
+    rig.approach.step()
+    remembered = rig.feed.current.tracks
+    for _ in range(7):  # new frames without the toy, which the tracker still holds
+        rig.see()
+        rig.feed.current = rig.feed.current.model_copy(update={"tracks": remembered})
+        rig.run(1)
+    assert rig.approach.status.phase is ApproachPhase.WAITING
+    assert rig.motors.current.is_stopped
+
+
+def test_a_toy_lying_across_is_approached_closer() -> None:
+    rig = Rig()
+    settled(rig, toy(top=0.66, height=0.21))
+    assert rig.approach.status.phase is ApproachPhase.DRIVING
+    rig.see(toy(top=0.73, height=0.21))
+    rig.run(1)
+    assert rig.approach.status.phase is ApproachPhase.SETTLING

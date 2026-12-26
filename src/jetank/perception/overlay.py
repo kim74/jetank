@@ -18,12 +18,13 @@ if TYPE_CHECKING:
 #: BGR colours.
 FLOOR_TINT: Final = (60, 200, 60)
 BOX_COLOUR: Final = (40, 40, 240)
+AIM_COLOUR: Final = (255, 80, 0)
 _FLOOR_ALPHA: Final = 0.35
 
 
 def draw_analysis(image_bgr: NDArray[np.uint8], analysis: FrameAnalysis) -> NDArray[np.uint8]:
     """A copy of ``image_bgr`` with the floor tinted green and each detection boxed in red,
-    labelled with its class and confidence."""
+    labelled with its class and confidence, with its aim point as a blue dot."""
     import cv2  # imported here like elsewhere in the package
 
     out = image_bgr.copy()
@@ -38,6 +39,10 @@ def draw_analysis(image_bgr: NDArray[np.uint8], analysis: FrameAnalysis) -> NDAr
         top_left = (round(b.x1 * (width - 1)), round(b.y1 * (height - 1)))
         bottom_right = (round(b.x2 * (width - 1)), round(b.y2 * (height - 1)))
         cv2.rectangle(out, top_left, bottom_right, BOX_COLOUR, 2)
+        if detection.aim is not None:
+            aim = (round(detection.aim.x * (width - 1)), round(detection.aim.y * (height - 1)))
+            cv2.circle(out, aim, 7, (255, 255, 255), -1)
+            cv2.circle(out, aim, 5, AIM_COLOUR, -1)
         text = f"{detection.label} {detection.confidence:.2f}"
         cv2.putText(
             out,

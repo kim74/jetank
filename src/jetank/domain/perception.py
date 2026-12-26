@@ -179,6 +179,16 @@ class PerceptionSnapshot(BaseModel):
         return self.fault is None and not self.stale
 
     @property
+    def seen(self) -> tuple[Track, ...]:
+        """Tracks seen in this very frame, confirmed or not.
+
+        ``tracks`` also holds objects the tracker only remembers (``tracker.max_age_s``).
+        """
+        if self.frame_s is None:
+            return ()
+        return tuple(track for track in self.tracks if track.last_seen_s >= self.frame_s)
+
+    @property
     def targets(self) -> tuple[Track, ...]:
         """Confirmed tracks the behaviour may act on; empty when stale or faulted (fail-safe)."""
         if not self.usable:

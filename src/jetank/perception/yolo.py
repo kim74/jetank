@@ -15,7 +15,8 @@ the class scores (already 0..1). A segmentation model adds 32 mask coefficients 
 instance's mask is ``sigmoid(coefficients @ prototypes)``, cropped to its box.
 
 The floor class (if configured) is not reported as detections: the masks of all floor
-instances are merged into one :class:`~jetank.domain.perception.FloorMask`.
+instances are merged into one :class:`~jetank.domain.perception.FloorMask`. The other masks
+give each detection its aim point (:mod:`jetank.perception.aim`).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from jetank.domain.detection import BoundingBox, Detection
 from jetank.domain.perception import FloorMask, FrameAnalysis, NetworkOutputs
+from jetank.perception.aim import thickest_point
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -112,6 +114,10 @@ def decode(
     for i in kept:
         if class_ids[i] == floor_id:
             continue
+        aim = None
+        if protos is not None:
+            masks = _masks(rows[[i], 4 + classes :], corners[[i]], protos, box, settings)
+            aim = thickest_point(masks[0])
         x, y = box.to_frame(corners[i, [0, 2]], corners[i, [1, 3]])
         detections.append(
             Detection(
@@ -119,14 +125,14 @@ def decode(
                 # FP16 engines can round a score a hair above 1.
                 confidence=min(float(confidences[i]), 1.0),
                 box=BoundingBox(x1=float(x[0]), y1=float(y[0]), x2=float(x[1]), y2=float(y[1])),
+                aim=aim,
             )
         )
     floor = None
     if protos is not None and floor_id is not None:
         floor_rows = [i for i in kept if class_ids[i] == floor_id]
-        floor = _floor_mask(
-            rows[floor_rows, 4 + classes :], corners[floor_rows], protos, box, settings
-        )
+        masks = _masks(rows[floor_rows, 4 + classes :], corners[floor_rows], protos, box, settings)
+        floor = FloorMask(cells=masks.any(axis=0))
     return FrameAnalysis(timestamp_s=timestamp_s, detections=tuple(detections), floor=floor)
 
 
@@ -170,24 +176,21 @@ def _nms(
     return kept
 
 
-def _floor_mask(
+def _masks(
     coefficients: NDArray[np.float32],
     corners: NDArray[np.float32],
     protos: NDArray[np.float32],
     box: Letterbox,
     settings: YoloSettings,
-) -> FloorMask:
+) -> NDArray[np.bool_]:
+    """Each instance's mask, cut to its box, over the frame (without the letterbox border)."""
     channels, height, width = protos.shape
-    union = np.zeros((height, width), dtype=np.bool_)
-    if len(coefficients):
-        logits = (coefficients @ protos.reshape(channels, -1)).reshape(-1, height, width)
-        masks = 1.0 / (1.0 + np.exp(-logits)) > settings.mask_threshold
-        # Crop each mask to its box, in prototype cells.
-        sx, sy = width / box.input_width, height / box.input_height
-        cols = np.arange(width)[np.newaxis, :]
-        rows = np.arange(height)[:, np.newaxis]
-        for mask, (x1, y1, x2, y2) in zip(masks, corners, strict=True):
-            inside = (cols >= x1 * sx) & (cols < x2 * sx) & (rows >= y1 * sy) & (rows < y2 * sy)
-            union |= mask & inside
+    logits = (coefficients @ protos.reshape(channels, -1)).reshape(-1, height, width)
+    masks: NDArray[np.bool_] = 1.0 / (1.0 + np.exp(-logits)) > settings.mask_threshold
+    sx, sy = width / box.input_width, height / box.input_height  # input pixels to cells
+    cols = np.arange(width)[np.newaxis, :]
+    rows = np.arange(height)[:, np.newaxis]
+    for mask, (x1, y1, x2, y2) in zip(masks, corners, strict=True):
+        mask &= (cols >= x1 * sx) & (cols < x2 * sx) & (rows >= y1 * sy) & (rows < y2 * sy)
     row_range, col_range = box.frame_region(width, height)
-    return FloorMask(cells=np.ascontiguousarray(union[row_range, col_range]))
+    return np.ascontiguousarray(masks[:, row_range, col_range])

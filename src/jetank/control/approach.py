@@ -168,7 +168,8 @@ class ApproachToy:
         target = None
         if fresh:
             self._last_frame_s = frame_s
-            target = choose_target(snapshot.targets, self._label, self._status.track_id)
+            # Only what this frame shows: driving on a remembered toy would be driving blind.
+            target = choose_target(snapshot.seen, self._label, self._status.track_id)
         if target is None:
             return self._without_sighting(now)
         self._last_seen_s = now

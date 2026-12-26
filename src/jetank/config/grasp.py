@@ -34,8 +34,9 @@ class GraspConfig(BaseModel):
             pose's camera view if it is still on the floor at the grasp position. Measured
             with `jetank measure --pose carry` on 2026-12-06: x 0.43, top 0.66 at 15 cm
             (0.47 / 0.71 at 10 cm, still within the tolerance).
-        check_tolerance: A toy within this of ``check_x`` and of ``check_top`` is still at
-            the spot; wide, so that a toy pushed a little counts as missed.
+        check_tolerance: A toy within this of ``check_x``, and not higher than this above
+            ``check_top``, is still at the spot; wide, so that a toy pushed a little counts as
+            missed.
         check_confidence: A toy at the spot counts only from this detection confidence. The
             shadow of a held toy falls on the spot and is sometimes taken for a toy: 0.20 and
             0.37 in saved photos, against 0.60-0.89 for a giraffe on the floor (2026-12-26).

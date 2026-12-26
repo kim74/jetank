@@ -79,6 +79,7 @@ class IouTracker:
             tracks[t] = tracks[t].model_copy(
                 update={
                     "box": detections[d].box,
+                    "aim": detections[d].aim,
                     "confidence": detections[d].confidence,
                     "hits": hits,
                     "last_seen_s": timestamp_s,
@@ -108,6 +109,7 @@ class IouTracker:
             first_seen_s=timestamp_s,
             last_seen_s=timestamp_s,
             confirmed=self._config.confirm_hits <= 1,
+            aim=detection.aim,
         )
         self._next_id += 1
         return track

@@ -120,7 +120,7 @@ class DrivingWorld:
             self._tracks = ()
             return
         top = top_at(distance)
-        box = BoundingBox(x1=x - 0.04, y1=top, x2=x + 0.04, y2=min(1.0, top + 0.2))
+        box = BoundingBox(x1=x - 0.04, y1=top, x2=x + 0.04, y2=min(1.0, top + 0.4))
         self._tracks = (
             Track(
                 track_id=1,

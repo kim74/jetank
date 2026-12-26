@@ -50,12 +50,23 @@ def top_of(track: Track) -> float:
 
 def x_offset(track: Track, config: ApproachConfig) -> float:
     """Horizontal offset of the toy from ``target_x``; positive = toy is to the left."""
-    return config.target_x - track.box.center[0]
+    return config.target_x - track.aim_x
+
+
+def grasp_top(track: Track, config: ApproachConfig) -> float:
+    """Where the top edge must be for the jaws to reach the toy: ``stop_top`` or lower.
+
+    The top edge is the toy's far side. A toy lying across the view is flat in the image: with
+    its far side at ``stop_top`` its near side is still beyond the jaws. It has to come closer,
+    until its bottom edge is at ``reach_bottom``, by at most ``reach_extra``.
+    """
+    wanted = config.reach_bottom - track.box.height
+    return min(config.stop_top + config.reach_extra, max(config.stop_top, wanted))
 
 
 def remaining(track: Track, config: ApproachConfig) -> float:
-    """How far the top edge still has to move down to ``stop_top``; negative when past it."""
-    return config.stop_top - top_of(track)
+    """How far the top edge still has to move down to :func:`grasp_top`; negative past it."""
+    return grasp_top(track, config) - top_of(track)
 
 
 def close_enough(track: Track, config: ApproachConfig) -> bool:
@@ -86,8 +97,8 @@ def back_off_command(config: ApproachConfig) -> DriveCommand:
 
 
 def backed_off_enough(track: Track, config: ApproachConfig) -> bool:
-    """True once the top edge is back at ``stop_top`` or farther: stop reversing."""
-    return top_of(track) <= config.stop_top
+    """True once the top edge is back at :func:`grasp_top` or farther: stop reversing."""
+    return remaining(track, config) >= 0.0
 
 
 def judge_stop(track: Track, config: ApproachConfig) -> ApproachOutcome | None:

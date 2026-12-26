@@ -94,6 +94,21 @@ def test_each_floor_mask_is_cut_to_its_box() -> None:
     assert not cells[:, PROTO // 2 :].any()
 
 
+def test_a_toy_with_a_mask_gets_an_aim_point_inside_its_box() -> None:
+    # The mask is the input's bottom half: only the lower half of this box is toy.
+    toy = Candidate(200, 320, 80, 160, TOY, coefficients=(1.0,))
+    (found,) = decode(outputs(toy), BOX, SETTINGS, 0.0).detections
+    assert found.aim is not None
+    assert found.aim.x == pytest.approx(200 / 640, abs=0.01)
+    assert found.aim.y == pytest.approx((360 - 80) / 480, abs=0.02)
+
+
+def test_without_masks_there_is_no_aim_point() -> None:
+    settings = YoloSettings(class_names=CLASSES)
+    result = decode(outputs(Candidate(320, 320, 64, 48, TOY), masks=False), BOX, settings, 0.0)
+    assert result.detections[0].aim is None
+
+
 def test_no_floor_found_means_no_floor_anywhere() -> None:
     result = decode(outputs(Candidate(320, 320, 64, 48, TOY)), BOX, SETTINGS, 0.0)
     assert result.floor is not None
