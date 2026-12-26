@@ -50,12 +50,13 @@ class JawsBus(FakeServoBus):
 
 @dataclass
 class Camera:
-    """A new frame on every look, showing ``tracks`` once the robot is in ``show_from``."""
+    """A new frame on every look, showing ``tracks``; ``remembered`` ones are not in it."""
 
     clock: FakeClock
     tracks: tuple[Track, ...] = ()
     looks: int = 0
     fault: PerceptionFault | None = None
+    remembered: tuple[Track, ...] = ()
     frames: list[float] = field(default_factory=list)
 
     def snapshot(self) -> PerceptionSnapshot:
@@ -66,12 +67,17 @@ class Camera:
                 taken_s=now, max_age_s=0.5, fault=self.fault, fault_detail="broken"
             )
         self.frames.append(now)
+        seen = tuple(t.model_copy(update={"last_seen_s": now}) for t in self.tracks)
         return PerceptionSnapshot(
-            taken_s=now, frame_s=now, analysed_s=now, tracks=self.tracks, max_age_s=0.5
+            taken_s=now,
+            frame_s=now,
+            analysed_s=now,
+            tracks=(*self.remembered, *seen),
+            max_age_s=0.5,
         )
 
 
-def toy_at_the_spot() -> Track:
+def toy_at_the_spot(last_seen_s: float = 0.0) -> Track:
     return Track(
         track_id=1,
         label="toy_animal",
@@ -79,7 +85,7 @@ def toy_at_the_spot() -> Track:
         confidence=0.8,
         hits=3,
         first_seen_s=0.0,
-        last_seen_s=0.0,
+        last_seen_s=last_seen_s,
         confirmed=True,
     )
 
@@ -244,10 +250,18 @@ def test_the_majority_of_frames_decides(on_floor_frames: int) -> None:
     def look() -> PerceptionSnapshot:
         snapshot = original()
         if rig.sequence.status.phase is GraspPhase.CHECKING:
-            tracks = (toy_at_the_spot(),) if next(seen, False) else ()
+            tracks = (toy_at_the_spot(rig.clock.monotonic()),) if next(seen, False) else ()
             snapshot = snapshot.model_copy(update={"tracks": tracks})
         return snapshot
 
     rig.camera.snapshot = look  # type: ignore[method-assign]
     outcome = rig.run()
     assert outcome is (GraspOutcome.MISSED if on_floor_frames >= 2 else GraspOutcome.HELD)
+
+
+def test_a_toy_the_tracker_only_remembers_on_the_floor_was_lifted() -> None:
+    """2026-12-26: a lifted giraffe counted as missed, from a track up to 1 s old."""
+    rig = Rig(jaws_stop_at=646)
+    rig.camera.remembered = (toy_at_the_spot(),)
+    assert rig.run() is GraspOutcome.HELD_THIN
+    assert rig.sequence.status.toy_left_on_floor is False

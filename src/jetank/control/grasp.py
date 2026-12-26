@@ -209,9 +209,12 @@ class GraspSequence:
             and frame_s >= self._look_from_s
             and frame_s != self._last_frame_s
         )
-        if fresh:
+        if fresh and frame_s is not None:
             self._last_frame_s = frame_s
-            self._votes.append(toy_at_spot(snapshot.tracks, self._label, self._config))
+            # The tracker remembers a toy for a while: only one seen in this frame counts, or
+            # a lifted toy would still "lie" where it was seen before the lift.
+            seen = [track for track in snapshot.tracks if track.last_seen_s >= frame_s]
+            self._votes.append(toy_at_spot(seen, self._label, self._config))
         if len(self._votes) < self._config.check_frames and not timed_out:
             return self._status
         left: bool | None = None

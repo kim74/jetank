@@ -129,7 +129,7 @@ class DrivingWorld:
                 confidence=0.8,
                 hits=3,
                 first_seen_s=0.0,
-                last_seen_s=0.0,
+                last_seen_s=self._frame_s,
                 confirmed=True,
             ),
         )
