@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import ValidationError
 
+from jetank.config.approach import ApproachConfig
 from jetank.config.grasp import GraspConfig
 from jetank.domain.detection import BoundingBox, Track
 from jetank.domain.grasp import (
@@ -50,6 +51,15 @@ def test_a_toy_seen_in_the_jaws_is_not_on_the_floor() -> None:
     config = GraspConfig()
     assert not toy_at_spot([toy(center_x=0.50, top=0.56)], "toy_animal", config)
     assert toy_at_spot([toy(center_x=0.45, top=0.61)], "toy_animal", config)
+
+
+@pytest.mark.parametrize("beside_body", [-0.07, 0.10])
+def test_a_missed_toy_is_found_although_its_box_is_not_centred_on_its_body(
+    beside_body: float,
+) -> None:
+    """Legs and neck move the box's middle off the body, which the robot aims at."""
+    missed = toy(center_x=ApproachConfig().target_x + beside_body, top=0.67)
+    assert toy_at_spot([missed], "toy_animal", GraspConfig())
 
 
 def test_other_labels_and_no_tracks_are_not_at_the_spot() -> None:

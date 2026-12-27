@@ -23,11 +23,14 @@ class ApproachConfig(BaseModel):
     ``0.35 + 4.8 / distance_cm`` from 15 to 30 cm: ~0.028 per cm at 13 cm, but only ~0.0005
     per cm at 1 m. Grasp checks by hand (2026-12-06): 15 cm (0.67) is the right distance;
     0.6875 and 0.705 brought the robot too close. Whether a grasp holds depends more on how the
-    toy lies than on the last centimetre. The toy was still between the jaws at x +0.057.
+    toy lies than on the last centimetre.
+    Where the jaws close, measured 2026-12-27 with a small toy put between them in the grasp pose:
+    box centre x 0.49 and 0.51, y 0.88-0.90 in the search view. Aimed at 0.43 before, they
+    closed on the legs to the right of the body in six lifts out of six.
 
     Attributes:
         target_x: Where the toy's thickest part (its body; without an outline the middle of
-            its box) is steered to, and must be at the end.
+            its box) is steered to, and must be at the end: where the jaws close.
         x_tolerance: The toy is aligned within ``target_x +- x_tolerance``; beside it the robot
             backs off and steers in again. Missed 0.06 to the left, lifted within 0.01
             (2026-12-26, three grasps).
@@ -79,7 +82,7 @@ class ApproachConfig(BaseModel):
 
     model_config = SECTION
 
-    target_x: float = Field(default=0.43, ge=0.1, le=0.9)
+    target_x: float = Field(default=0.50, ge=0.1, le=0.9)
     x_tolerance: float = Field(default=0.04, gt=0.0, le=0.3)
     stop_top: float = Field(default=0.67, ge=0.2, le=0.95)
     top_tolerance: float = Field(default=0.025, gt=0.0, le=0.2)

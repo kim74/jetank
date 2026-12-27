@@ -324,6 +324,20 @@ def test_defaults_reach_the_grasp_position_on_the_measured_camera(
     assert abs(world.bearing_deg()) < 0.05 * 117.0  # within the zone's x tolerance
 
 
+@pytest.mark.parametrize("bearing_deg", [0.0, 8.0, -8.0])
+def test_the_toy_is_brought_to_the_jaws_beside_the_middle_of_the_view(bearing_deg: float) -> None:
+    clock = FakeClock(100.0)
+    # Still ~7 cm/s on average; the robot drives ~4 cm/s (tiles, 2026-12-27). Far faster, the
+    # steering lags and it has to back off to aim again.
+    world = DrivingWorld(clock, FakeMotorDriver(), 50.0, bearing_deg, cm_s_at_full=20.0)
+    config = ApproachConfig()
+    assert config.target_x != STRAIGHT_X  # the camera does not look at where the jaws close
+    assert approach_in(world, clock, config) is ApproachOutcome.REACHED
+    assert world.reversed_cm == 0.0
+    (seen,) = world.snapshot().tracks
+    assert seen.aim_x == pytest.approx(config.target_x, abs=config.x_tolerance)
+
+
 def test_tracks_that_cannot_move_stop_as_stalled() -> None:
     clock = FakeClock(100.0)
     world = DrivingWorld(clock, FakeMotorDriver(), 60.0, dead_power=0.6)

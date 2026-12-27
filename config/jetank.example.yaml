@@ -153,7 +153,8 @@ facing:                   # M2 `jetank face`: turn in place until a toy is strai
 
 approach:                 # M3 `jetank approach`: face the toy, then drive up to the grasp position
                           # DRIVES THE ROBOT, no obstacle check yet: clear the area, block the stair
-  target_x: 0.43          # body (thickest part) with the toy between the jaws (0.42 at 15 cm, 2026-12-06)
+  target_x: 0.50          # body (thickest part) here: where the jaws close (small toy put between
+                          # them: 0.49 and 0.51, 2026-12-27; at 0.43 they closed on the legs)
   x_tolerance: 0.04       # aligned within target_x +- this; beside it: back off, steer in again
                           # (missed at +0.06, 2026-12-26)
   stop_top: 0.67          # top edge of the toy's box at the grasp position (15 cm; 0.6875 and
@@ -191,10 +192,10 @@ grasp:                    # M4 `jetank grasp --animal cow`: approach, grasp, che
   close_s: 1.2            # wait after closing, then read where the jaws stopped
   settle_s: 0.3           # extra wait after every arm move
   lift_hold_s: 0.5        # in carry, before reading the jaws again (a slipping toy lets them close)
-  check_x: 0.43           # where a toy left on the floor at the grasp position shows in the carry
+  check_x: 0.50           # where a toy left on the floor at the grasp position shows in the carry
   check_top: 0.66         # pose's view (box centre x, top edge); measured 2026-12-06 with
                           # `jetank measure --pose carry`: toy at 15 cm (0.47 / 0.71 at 10 cm)
-  check_tolerance: 0.12   # a toy this close to check_x is still there: missed...
+  check_tolerance: 0.15   # a toy this close to check_x is still there: missed...
   check_rise: 0.07        # ...unless its top edge is this far above check_top: lifted
   check_confidence: 0.5   # ...if detected at least this surely: a held toy's shadow on the floor scored
                           # 0.20-0.37 in photos, a giraffe on the floor 0.60-0.89 (2026-12-26)

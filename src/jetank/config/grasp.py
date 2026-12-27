@@ -33,9 +33,11 @@ class GraspConfig(BaseModel):
         check_x / check_top: Where the toy's box (centre x, top edge) appears in the carry
             pose's camera view if it is still on the floor at the grasp position. Measured
             with `jetank measure --pose carry` on 2026-12-06: x 0.43, top 0.66 at 15 cm
-            (0.47 / 0.71 at 10 cm, still within the tolerance).
+            (0.47 / 0.71 at 10 cm, still within the tolerance). ``check_x`` moved to 0.50
+            with ``approach.target_x`` (2026-12-27).
         check_tolerance: A toy within this of ``check_x`` is still at the spot; wide, so that a
-            toy pushed a little counts as missed.
+            toy pushed a little counts as missed. The middle of the giraffe's box was up to
+            0.10 beside its body, the point the robot aims at.
         check_rise: ...unless its top edge is higher than this above ``check_top``: lifted. In
             photos of 2026-12-26 it was at 0.61-0.68 on the floor and at 0.43-0.56 in the jaws.
         check_confidence: A toy at the spot counts only from this detection confidence. The
@@ -65,9 +67,9 @@ class GraspConfig(BaseModel):
     close_s: float = Field(default=1.2, ge=0.1, le=5.0)
     settle_s: float = Field(default=0.3, ge=0.0, le=3.0)
     lift_hold_s: float = Field(default=0.5, ge=0.0, le=5.0)
-    check_x: float = Field(default=0.43, ge=0.0, le=1.0)
+    check_x: float = Field(default=0.50, ge=0.0, le=1.0)
     check_top: float = Field(default=0.66, ge=0.0, le=1.0)
-    check_tolerance: float = Field(default=0.12, gt=0.0, le=0.5)
+    check_tolerance: float = Field(default=0.15, gt=0.0, le=0.5)
     check_rise: float = Field(default=0.07, gt=0.0, le=0.5)
     check_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     check_frames: int = Field(default=5, ge=1, le=30)
