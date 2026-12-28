@@ -344,3 +344,26 @@ def test_read_pose_reads_every_joint_without_moving(arm: ArmController, bus: Fak
     assert bus.moves == []
     assert bus.torque_log == []
     assert not arm.engaged
+
+
+def test_follow_commands_only_changed_targets_within_the_limits() -> None:
+    joints = {
+        JointName.SHOULDER: JointCalibration(
+            servo_id=2, min_position=223, max_position=948, home_position=870
+        )
+    }
+    bus = FakeServoBus(servos={2: FakeServo(position=900)})
+    arm = ArmController(bus, joints, 150.0)
+    arm.follow(ArmPose(positions={JointName.SHOULDER: 890}))
+    moves = len(bus.moves)
+    arm.follow(ArmPose(positions={JointName.SHOULDER: 890}))
+    assert len(bus.moves) == moves
+    arm.follow(ArmPose(positions={JointName.SHOULDER: 1000}))
+    assert bus.moves[-1].position == 948
+
+
+def test_follow_checks_every_joint_before_one_moves(bus: FakeServoBus) -> None:
+    arm = ArmController(bus, {}, 150.0)
+    with pytest.raises(ConfigurationError):
+        arm.follow(ArmPose(positions={JointName.SHOULDER: 890}))
+    assert bus.moves == []

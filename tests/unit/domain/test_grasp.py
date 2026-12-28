@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from jetank.config.approach import ApproachConfig
@@ -14,9 +16,11 @@ from jetank.domain.grasp import (
     GraspOutcome,
     JawReading,
     judge_grasp,
+    pose_for_jaws,
     toy_at_spot,
     worth_retrying,
 )
+from jetank.domain.servo import ArmPose, JointName
 
 CONFIG = GraspConfig(check_x=0.43, check_top=0.67, check_tolerance=0.1, check_rise=0.08)
 HOLDING = JawReading(position=798, holding=True)
@@ -137,3 +141,40 @@ def test_only_a_miss_the_camera_confirmed_is_tried_again(
     outcome: GraspOutcome, toy_left: bool | None, retry: bool
 ) -> None:
     assert worth_retrying(outcome, toy_left) is retry
+
+
+OPENED = ArmPose(positions={JointName.SHOULDER: 900, JointName.ELBOW: 147})
+CLOSED = ArmPose(positions={JointName.SHOULDER: 874})
+
+
+def shoulder_at(jaw_gap: float, lead: int = 0) -> int:
+    return pose_for_jaws(OPENED, CLOSED, jaw_gap, lead).positions[JointName.SHOULDER]
+
+
+def test_the_pose_matches_the_heights_measured_on_the_robot() -> None:
+    """2026-12-28: the tips cleared the tile at 900 while 90 % open, and at 874 closed."""
+    assert shoulder_at(1.0) == 900
+    assert shoulder_at(0.0) == 874
+    ninety_percent_open = (933 - 610) / (955 - 610)
+    assert 874 < shoulder_at(ninety_percent_open) < 900
+
+
+def test_only_joints_in_both_poses_move() -> None:
+    assert set(pose_for_jaws(OPENED, CLOSED, 0.5).positions) == {JointName.SHOULDER}
+
+
+def test_the_lead_goes_in_the_direction_of_the_move_and_only_once_it_moves() -> None:
+    assert shoulder_at(1.0, lead=14) == 900
+    assert shoulder_at(0.0, lead=14) == 860
+    assert pose_for_jaws(CLOSED, OPENED, 0.0, 14).positions == {JointName.SHOULDER: 914}
+
+
+def test_poses_without_a_common_joint_are_rejected() -> None:
+    with pytest.raises(ValueError, match="no joint in common"):
+        pose_for_jaws(ArmPose(positions={JointName.ELBOW: 147}), CLOSED, 0.5)
+
+
+@given(st.floats(0.0, 1.0), st.floats(0.0, 1.0), st.integers(0, 40))
+def test_the_arm_never_comes_down_while_the_jaws_close(a: float, b: float, lead: int) -> None:
+    narrow, wide = sorted((a, b))
+    assert shoulder_at(narrow, lead) <= shoulder_at(wide, lead) <= 900

@@ -379,3 +379,7 @@ def test_grasp_poses_come_from_the_config(tmp_path: Path) -> None:
     )
     poses = grasp_poses(settings)
     assert [next(iter(p.positions.values())) for p in (poses.search, poses.carry)] == [500, 503]
+    assert poses.closed is None  # the arm rises while closing only if a pose is named
+
+    rising = settings.grasp.model_copy(update={"closed_pose": "carry"})
+    assert grasp_poses(settings.model_copy(update={"grasp": rising})).closed == poses.carry

@@ -91,7 +91,12 @@ def toy_at_the_spot(last_seen_s: float = 0.0) -> Track:
 
 
 class Rig:
-    def __init__(self, config: GraspConfig = CONFIG, jaws_stop_at: int | None = 798) -> None:
+    def __init__(
+        self,
+        config: GraspConfig = CONFIG,
+        jaws_stop_at: int | None = 798,
+        poses: GraspPoses = POSES,
+    ) -> None:
         self.clock = FakeClock(100.0)
         self.bus = JawsBus(
             servos={
@@ -110,7 +115,7 @@ class Rig:
             self.camera,
             self.clock,
             config,
-            POSES,
+            poses,
             "toy_animal",
             HOLDING_MARGIN,
         )
@@ -272,3 +277,72 @@ def test_a_shadow_at_the_spot_taken_for_a_toy_does_not_make_a_lift_a_miss() -> N
     rig = Rig(jaws_stop_at=646)
     rig.camera.tracks = (toy_at_the_spot().model_copy(update={"confidence": 0.45}),)
     assert rig.run() is GraspOutcome.HELD_THIN
+
+
+RISING = GraspPoses(
+    pre_grasp=POSES.pre_grasp,
+    grasp=ArmPose(positions={JointName.SHOULDER: 900, JointName.ELBOW: 147}),
+    carry=POSES.carry,
+    search=POSES.search,
+    closed=ArmPose(positions={JointName.SHOULDER: 874}),
+)
+
+
+def shoulder_targets(rig: Rig, phase: GraspPhase) -> list[int]:
+    """Run the attempt; the shoulder positions commanded while in ``phase``."""
+    targets: list[int] = []
+    while rig.sequence.status.outcome is None:
+        before = len(rig.bus.moves)
+        was = rig.sequence.status.phase
+        now = rig.sequence.step().phase
+        if was is phase and now is phase:
+            targets += [m.position for m in rig.bus.moves[before:] if m.servo_id == 2]
+        rig.clock.advance(TICK_S)
+    return targets
+
+
+def test_the_arm_rises_all_the_way_when_the_jaws_close_empty() -> None:
+    """2026-12-28: at the height that holds a round body, closed empty jaws hit the floor."""
+    rig = Rig(jaws_stop_at=GRIPPER.grip_position, poses=RISING)
+    assert shoulder_targets(rig, GraspPhase.CLOSING) == [874 - CONFIG.closing_lead]
+
+
+def test_the_arm_stays_lower_around_a_thick_body() -> None:
+    rig = Rig(jaws_stop_at=900, poses=RISING)
+    (target,) = shoulder_targets(rig, GraspPhase.CLOSING)
+    assert 874 < target + CONFIG.closing_lead < 900
+
+
+def test_the_arm_rises_step_by_step_with_the_jaws() -> None:
+    rig = Rig(jaws_stop_at=None, poses=RISING)
+    while rig.sequence.step().phase is not GraspPhase.CLOSING:
+        rig.clock.advance(TICK_S)
+    heights = []
+    for jaws in (955, 900, 800, 700, 610):
+        rig.bus.servos[4].position = jaws
+        rig.clock.advance(0.01)
+        rig.sequence.step()
+        heights.append(rig.shoulder())
+    assert heights[0] == 900
+    assert heights == sorted(heights, reverse=True)
+    assert len(set(heights)) == len(heights)
+
+
+def test_a_held_toy_is_put_down_at_the_height_it_was_gripped() -> None:
+    rig = Rig(jaws_stop_at=655, poses=RISING)
+    while rig.sequence.step().phase is not GraspPhase.PUTTING_DOWN:
+        rig.clock.advance(TICK_S)
+    assert rig.shoulder() == pytest.approx(874, abs=1)  # not 900: the closed tips would hit
+    assert rig.bus.servos[3].position == 147
+
+
+def test_without_a_closed_pose_the_arm_stands_still_while_closing() -> None:
+    assert shoulder_targets(Rig(), GraspPhase.CLOSING) == []
+
+
+def test_a_servo_fault_while_rising_ends_the_attempt() -> None:
+    rig = Rig(poses=RISING)
+    while rig.sequence.step().phase is not GraspPhase.CLOSING:
+        rig.clock.advance(TICK_S)
+    rig.bus.fail_with = ServoError("servo 2 reported fault 0x20")
+    assert rig.sequence.step().outcome is GraspOutcome.FAILED

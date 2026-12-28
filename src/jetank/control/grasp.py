@@ -5,7 +5,11 @@ Grasp and check: pick up the toy in the grasp zone and find out whether it came 
 Layer: control
 
 The robot stands still. The arm goes through the taught poses: jaws open, ``pre_grasp``,
-``grasp``, close, ``carry``. Then the camera looks at the spot where the toy lay (see
+``grasp``, close, ``carry``. The jaw tips swing down while they close, so with a ``closed`` pose
+the arm rises as far as the jaws really close: they stay low around a thick body, and closing on
+something thin does not press the tips on the floor.
+
+Then the camera looks at the spot where the toy lay (see
 :func:`~jetank.domain.grasp.toy_at_spot`) over a few fresh frames: still there is a miss,
 gone is a lift; the jaws tell a firm hold from a thin one. A miss opens the jaws and goes back
 to ``search``; a lift either stays in ``carry`` or, with ``put_back``, sets the toy down where it
@@ -26,14 +30,14 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
 
-from jetank.domain.grasp import GraspOutcome, JawReading, judge_grasp, toy_at_spot
+from jetank.domain.grasp import GraspOutcome, JawReading, judge_grasp, pose_for_jaws, toy_at_spot
+from jetank.domain.servo import ArmPose
 from jetank.errors import ServoError
 
 if TYPE_CHECKING:
     from jetank.config.grasp import GraspConfig
     from jetank.control.arm import ArmController
     from jetank.control.gripper import GripperController
-    from jetank.domain.servo import ArmPose
     from jetank.interfaces.clock import Clock
     from jetank.interfaces.perception_feed import PerceptionFeed
 
@@ -68,6 +72,8 @@ class GraspPoses:
     grasp: ArmPose
     carry: ArmPose
     search: ArmPose
+    closed: ArmPose | None = None
+    """Where empty, fully closed jaws just clear the floor; ``None`` = the arm does not rise."""
 
 
 class GraspStatus(BaseModel):
@@ -151,9 +157,11 @@ class GraspSequence:
             return self._finish(
                 GraspOutcome.TIMED_OUT, f"no result in {self._config.time_limit_s:g} s"
             )
-        if now < self._wait_until_s:
-            return self._status
         try:
+            if self._status.phase is GraspPhase.CLOSING:
+                self._rise_with_jaws()
+            if now < self._wait_until_s:
+                return self._status
             return self._advance(now)
         except ServoError as exc:
             return self._finish(GraspOutcome.FAILED, str(exc))
@@ -242,13 +250,33 @@ class GraspSequence:
             self._gripper.open()
             return self._return_to_search(now, at_least_s=self._config.open_s)
         if self._config.put_back:
-            moving_s = self._arm.move_pose(self._poses.grasp)
+            moving_s = self._arm.move_pose(self._put_down_pose())
             return self._enter(GraspPhase.PUTTING_DOWN, now + moving_s + self._config.settle_s)
         return self._finish(self._verdict, "holding in the carry pose")
 
     def _return_to_search(self, now: float, at_least_s: float = 0.0) -> GraspStatus:
         moving_s = max(self._arm.move_pose(self._poses.search), at_least_s)
         return self._enter(GraspPhase.RETURNING, now + moving_s + self._config.settle_s)
+
+    def _rise_with_jaws(self) -> None:
+        """Raise the arm as far as the jaws have closed, so the tips stay off the floor."""
+        closed = self._poses.closed
+        if closed is None:
+            return
+        gap = self._gripper.calibration.jaw_gap(self._gripper.status().servo.position)
+        self._arm.follow(pose_for_jaws(self._poses.grasp, closed, gap, self._config.closing_lead))
+
+    def _put_down_pose(self) -> ArmPose:
+        """The grasp pose at the height that suits the jaws, still closed around the toy.
+
+        Without the lead: moving down, the arm does reach its target.
+        """
+        jaws = self._status.lifted_jaws
+        if self._poses.closed is None or jaws is None:
+            return self._poses.grasp
+        gap = self._gripper.calibration.jaw_gap(jaws.position)
+        risen = pose_for_jaws(self._poses.grasp, self._poses.closed, gap)
+        return ArmPose(positions={**self._poses.grasp.positions, **risen.positions})
 
     def _read_jaws(self) -> JawReading:
         position = self._gripper.status().servo.position

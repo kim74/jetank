@@ -87,9 +87,10 @@ def _default_joints() -> dict[JointName, JointCalibration]:
     # Measured 2026-10-31 by moving each limp joint by hand; limits are 20 counts inside the
     # comfortable ends and never beyond the servos' stored angle limits (20..1003).
     return {
-        # horn re-fitted: left 90 deg 144, straight ahead ~575, right 90 deg 960 (monotonic)
+        # horn re-fitted: left 90 deg 144, right 90 deg 960 (monotonic); straight
+        # ahead 551, measured along a line on the floor 2026-12-28 (575 pointed ~5 deg right)
         JointName.BASE: JointCalibration(
-            servo_id=1, min_position=164, max_position=940, home_position=575
+            servo_id=1, min_position=164, max_position=940, home_position=551
         ),
         # raised ~203 (lower number = up), lowered ~968, rest ~870
         JointName.SHOULDER: JointCalibration(

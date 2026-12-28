@@ -135,6 +135,7 @@ def grasp_poses(settings: JetankSettings) -> GraspPoses:
         grasp=arm_pose(settings, config.grasp_pose),
         carry=arm_pose(settings, config.carry_pose),
         search=arm_pose(settings, config.search_pose),
+        closed=None if config.closed_pose is None else arm_pose(settings, config.closed_pose),
     )
 
 

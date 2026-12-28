@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from jetank.domain.detection import BoundingBox, ImagePoint
 from jetank.domain.records import ImageRecord, LabelName
-from jetank.domain.servo import ArmPose
+from jetank.domain.servo import MAX_POSITION, ArmPose, JointName
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -51,6 +51,40 @@ class GraspOutcome(str, Enum):
     def lifted(self) -> bool:
         """Whether the toy came off the floor."""
         return self in {GraspOutcome.HELD, GraspOutcome.HELD_THIN}
+
+
+def pose_for_jaws(opened: ArmPose, closed: ArmPose, jaw_gap: float, lead: int = 0) -> ArmPose:
+    """The arm pose that keeps the jaw tips just above the floor at this jaw position.
+
+    The tips swing down on their links while they close: fast at first, hardly at all near
+    the end. The pose therefore goes from ``opened`` to ``closed`` with the square of the gap.
+
+    Args:
+        opened: Grasp pose for fully open jaws.
+        closed: Grasp pose for empty jaws closed all the way.
+        jaw_gap: 1.0 = fully open, 0.0 = closed (``GripperCalibration.jaw_gap``).
+        lead: Counts to aim further, in the direction from ``opened`` to ``closed``: a joint
+            that lifts the arm stops short of its target.
+
+    Returns:
+        A position for every joint that is in both poses.
+
+    Raises:
+        ValueError: The poses have no joint in common.
+    """
+    share = 1.0 - jaw_gap**2
+    positions: dict[JointName, int] = {}
+    for joint, start in opened.positions.items():
+        if joint not in closed.positions:
+            continue
+        travel = closed.positions[joint] - start
+        moved = round(share * travel)
+        if moved:
+            moved += lead if travel > 0 else -lead
+        positions[joint] = max(0, min(MAX_POSITION, start + moved))
+    if not positions:
+        raise ValueError("the open and closed grasp poses have no joint in common")
+    return ArmPose(positions=positions)
 
 
 class JawReading(BaseModel):
@@ -144,7 +178,7 @@ class GraspAttempt(ImageRecord):
         detail: Why, for failures; free text.
         try_number: 1 for the first grasp of a run, 2 for the first retry, and so on.
         floor: Floor type, as named by the operator; ``None`` if not given.
-        grasp_pose: The arm pose the jaws closed in; ``None`` in records before 2026-12-26.
+        grasp_pose: The arm pose the jaws started closing in; ``None`` in records before 2026-12-26.
         lifted_image_file: Name of the image taken in the carry pose after lifting, if any.
     """
 

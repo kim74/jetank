@@ -162,3 +162,11 @@ def test_holding_works_for_a_reversed_gripper() -> None:
     assert cal.grip_position == 985
     assert cal.is_holding(900, 985, margin=80)
     assert not cal.is_holding(950, 985, margin=80)
+
+
+def test_the_jaw_gap_runs_from_the_grip_position_to_open() -> None:
+    cal = GripperCalibration(servo_id=4, open_position=955, closed_position=740, grip_overshoot=130)
+    assert cal.jaw_gap(955) == 1.0
+    assert cal.jaw_gap(610) == 0.0
+    assert 0.0 < cal.jaw_gap(700) < 0.5  # past the closed limit, but not at the grip position
+    assert (cal.jaw_gap(1000), cal.jaw_gap(500)) == (1.0, 0.0)

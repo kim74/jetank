@@ -213,6 +213,22 @@ class ArmController:
             self._calibration(joint)  # check every joint before the first one moves
         return max(self.move(joint, position) for joint, position in pose.positions.items())
 
+    def follow(self, pose: ArmPose) -> None:
+        """Steer towards ``pose``, clamped to the joint limits; meant to be called repeatedly.
+
+        For targets that change all the time, e.g. rising while the jaws close: only joints
+        whose target changed get a command, and nothing is logged per call. Does not wait.
+
+        Raises:
+            ConfigurationError: The pose moves a joint that has no calibration; nothing moves.
+            ServoError: A servo did not answer or reported a fault.
+        """
+        self._ensure_open()
+        targets = {j: self._calibration(j).clamp(p) for j, p in pose.positions.items()}
+        for joint, target in targets.items():
+            if self._targets.get(joint) != target:
+                self._move_to(joint, self.state(joint).position, target)
+
     def rest(self) -> float:
         """Start moving every engaged joint home and keep holding. Does not wait.
 

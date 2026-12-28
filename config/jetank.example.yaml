@@ -57,7 +57,7 @@ gripper:                  # by hand 2026-10-31: jaws touching ~730, fully open ~
 
 arm:                      # measured by hand 2026-10-31; joints not listed can never be commanded
   joints:                 # elbow horn re-fitted 2026-10-31 so its whole travel is readable
-    base:        {servo_id: 1, min_position: 164, max_position: 940, home_position: 575}  # left = low
+    base:        {servo_id: 1, min_position: 164, max_position: 940, home_position: 551}  # left = low; straight = 551 (2026-12-28)
     shoulder:    {servo_id: 2, min_position: 223, max_position: 948, home_position: 870}  # up = low
     elbow:       {servo_id: 3, min_position:  90, max_position: 985, home_position: 479}  # up = high
     camera_tilt: {servo_id: 5, min_position: 244, max_position: 783, home_position: 535}  # up = low
@@ -65,11 +65,12 @@ arm:                      # measured by hand 2026-10-31; joints not listed can n
   jog_step: 15           # counts per teleop jog message (one every 100 ms while a key is held)
   poses:                  # medians of the 'good' taught records (`jetank poses`, 2026-11-21,
                           # 185 records, kitchen floor + living-room carpet)
-    search:    {positions: {base: 574, shoulder: 724, elbow: 210, camera_tilt: 572}}
-    pre_grasp: {positions: {base: 572, shoulder: 850, elbow: 143, camera_tilt: 616}}
-    grasp:     {positions: {base: 574, shoulder: 858, elbow: 147, camera_tilt: 616}}
-    carry:     {positions: {base: 574, shoulder: 749, elbow: 161, camera_tilt: 560}}
-    place:     {positions: {base: 574, shoulder: 615, elbow: 238, camera_tilt: 428}}
+    search:    {positions: {base: 551, shoulder: 724, elbow: 210, camera_tilt: 572}}
+    pre_grasp: {positions: {base: 551, shoulder: 850, elbow: 143, camera_tilt: 616}}
+    grasp:     {positions: {base: 551, shoulder: 900, elbow: 147, camera_tilt: 616}}  # tile: open jaws ~4 mm up
+    grasp_closed: {positions: {shoulder: 874}}  # tile: closed empty jaws 2-3 mm up (see grasp.closed_pose)
+    carry:     {positions: {base: 551, shoulder: 749, elbow: 161, camera_tilt: 560}}
+    place:     {positions: {base: 551, shoulder: 615, elbow: 238, camera_tilt: 428}}
 
 teach:                    # poses recorded with the teleop page's Teach panel
   directory: data/grasps  # JSON + JPEG per pose; the photos show your home, keep them out of git
@@ -186,6 +187,9 @@ approach:                 # M3 `jetank approach`: face the toy, then drive up to
 grasp:                    # M4 `jetank grasp --animal cow`: approach, grasp, check, put back
   pre_grasp_pose: pre_grasp  # names in arm.poses
   grasp_pose: grasp
+  closed_pose: grasp_closed  # the tips swing down while closing: rise towards this pose with the jaws
+                          # (leave out: the arm stays in grasp_pose while closing)
+  closing_lead: 14        # counts the rising arm aims further: lifting, the shoulder stops 10-18 short
   carry_pose: carry
   search_pose: search
   open_s: 0.9             # wait after opening the jaws

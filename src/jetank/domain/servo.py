@@ -166,6 +166,15 @@ class GripperCalibration(BaseModel):
         low, high = sorted((self.open_position, self.closed_position))
         return max(low, min(high, position))
 
+    def jaw_gap(self, position: int) -> float:
+        """How far the jaws are from the grip position: 0.0 = there, 1.0 = at the open limit.
+
+        Unlike :meth:`opening` it covers the travel past the closed limit too, where the
+        jaws of a loaded gripper still move. Clamped to [0, 1].
+        """
+        span = self.open_position - self.grip_position
+        return max(0.0, min(1.0, (position - self.grip_position) / span))
+
     def is_holding(self, position: int, target: int | None, margin: int) -> bool:
         """Whether the jaws hold something: told to close, but stopped well short of it.
 

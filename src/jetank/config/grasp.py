@@ -25,6 +25,12 @@ class GraspConfig(BaseModel):
 
     Attributes:
         pre_grasp_pose / grasp_pose / carry_pose / search_pose: Names in ``arm.poses``.
+        closed_pose: Name of the pose in which empty, fully closed jaws just clear the floor.
+            The tips swing down while closing (by ~15 mm, 2026-12-28), so the arm rises from
+            ``grasp_pose`` towards this one as far as the jaws really close. ``None``: the arm
+            stays in ``grasp_pose``.
+        closing_lead: Counts the rising arm aims further than the pose it needs: lifting its
+            own weight, the shoulder stops 10-18 counts short of the target.
         open_s: Wait after opening the jaws (a full stroke takes ``gripper.move_time_s``).
         close_s: Wait after closing before reading where the jaws stopped.
         settle_s: Extra wait after every arm move.
@@ -61,6 +67,8 @@ class GraspConfig(BaseModel):
 
     pre_grasp_pose: str = "pre_grasp"
     grasp_pose: str = "grasp"
+    closed_pose: str | None = None
+    closing_lead: int = Field(default=14, ge=0, le=40)
     carry_pose: str = "carry"
     search_pose: str = "search"
     open_s: float = Field(default=0.9, ge=0.0, le=5.0)
