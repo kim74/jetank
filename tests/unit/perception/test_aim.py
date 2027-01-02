@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from jetank.perception.aim import thickest_point
+from jetank.perception.aim import body_of, peel, thickest_point
 
 
 def test_an_empty_mask_has_no_aim_point() -> None:
@@ -43,3 +43,29 @@ def test_a_mask_filling_the_frame_ends() -> None:
     aim = thickest_point(np.ones((30, 40), np.bool_))
     assert aim is not None
     assert (aim.x, aim.y) == pytest.approx((0.5, 0.5))
+
+
+def test_the_body_shape_follows_the_body_and_not_the_legs() -> None:
+    mask = np.zeros((120, 160), np.bool_)
+    mask[50:70, 40:100] = True  # body: lies from left to right
+    mask[70:110, 45:50] = True  # legs towards the robot
+    mask[70:110, 90:95] = True
+    body = body_of(peel(mask))
+    assert body is not None
+    assert body.center.y * 120 == pytest.approx(60, abs=3)
+    assert body.var_x * 160**2 > 5 * body.var_y * 120**2
+
+
+def test_a_slanted_body_has_a_covariance_of_the_right_sign() -> None:
+    rows, cols = np.mgrid[:120, :160]
+    down_right = (np.abs(rows - cols + 20) < 10) & (cols > 40) & (cols < 100)
+    body = body_of(peel(down_right))
+    assert body is not None
+    assert body.cov_xy > 0
+
+
+def test_nothing_or_a_speck_has_no_body_shape() -> None:
+    mask = np.zeros((120, 160), np.bool_)
+    assert body_of(peel(mask)) is None
+    mask[5:7, 5:7] = True
+    assert body_of(peel(mask)) is None

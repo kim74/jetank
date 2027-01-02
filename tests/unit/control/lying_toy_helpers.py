@@ -1,0 +1,174 @@
+"""A simulated robot with a toy lying on the floor, seen through the camera geometry.
+
+The toy is a solid ellipsoid, as high as it is wide. Points on it are projected one by one, on a
+different route than :mod:`jetank.domain.lie` takes back (camera matrix instead of rays).
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from jetank.config.reposition import FloorViewConfig, RepositionConfig
+from jetank.domain.detection import BodyShape, BoundingBox, ImagePoint, Track
+from jetank.domain.perception import PerceptionSnapshot
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
+    from jetank.drivers.fake import FakeClock, FakeMotorDriver
+
+VIEW = FloorViewConfig()
+#: The simulated robot turns around this point behind its front edge.
+TURN_CENTRE_CM = RepositionConfig().turn_centre_cm
+
+
+def ellipsoid(length_cm: float, width_cm: float) -> NDArray[np.float64]:
+    """Points (along, across, up) filling a body of this size that lies on the floor."""
+    grid = np.stack(np.meshgrid(*[np.linspace(-1, 1, 15)] * 3), axis=-1).reshape(-1, 3)
+    inside = grid[(grid**2).sum(axis=1) <= 1.0]
+    return inside * [length_cm / 2, width_cm / 2, width_cm / 2] + [0, 0, width_cm / 2]
+
+
+def project(
+    points: NDArray[np.float64], view: FloorViewConfig = VIEW
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Image positions of points (right, ahead of the front edge, up) in cm."""
+    right = points[:, 0]
+    ahead = points[:, 1] - view.ahead_of_front_cm
+    down = view.height_cm - points[:, 2]
+    pitch = math.radians(view.pitch_deg)
+    depth = ahead * math.cos(pitch) + down * math.sin(pitch)
+    below = down * math.cos(pitch) - ahead * math.sin(pitch)
+    sideways = np.hypot(right, below)
+    share = np.arctan2(sideways, depth) / math.radians(view.fov_deg) / np.maximum(sideways, 1e-9)
+    return 0.5 + right * share, 0.5 + below * share * view.aspect
+
+
+def toy_points(
+    right_cm: float, ahead_cm: float, axis_deg: float, size_cm: tuple[float, float] = (10.0, 5.0)
+) -> NDArray[np.float64]:
+    """A toy at this place relative to the robot, its axis at this heading (left positive)."""
+    along, across, up = ellipsoid(*size_cm).T
+    angle = math.radians(axis_deg)
+    return np.stack(
+        [
+            right_cm - along * math.sin(angle) + across * math.cos(angle),
+            ahead_cm + along * math.cos(angle) + across * math.sin(angle),
+            up,
+        ],
+        axis=1,
+    )
+
+
+def body_at(
+    right_cm: float, ahead_cm: float, axis_deg: float, size_cm: tuple[float, float] = (10.0, 5.0)
+) -> BodyShape:
+    x, y = project(toy_points(right_cm, ahead_cm, axis_deg, size_cm))
+    return BodyShape(
+        center=ImagePoint(x=float(x.mean()), y=float(y.mean())),
+        var_x=float(x.var()),
+        var_y=float(y.var()),
+        cov_xy=float(np.cov(x, y, bias=True)[0, 1]),
+    )
+
+
+class LyingToyWorld:
+    """Perception of a robot moving round one lying toy.
+
+    Args:
+        clock: Simulation time.
+        motors: Their current speeds move the robot.
+        distance_cm: From the robot's front edge to the toy, straight ahead.
+        axis_deg: Heading of the toy's axis as seen at the start; 90 = across.
+        dps_at_full / cm_s_at_full: Turn rate and speed at full track power.
+        size_cm: The body's length and width.
+    """
+
+    def __init__(
+        self,
+        clock: FakeClock,
+        motors: FakeMotorDriver,
+        distance_cm: float = 50.0,
+        axis_deg: float = 90.0,
+        dps_at_full: float = 25.0,
+        cm_s_at_full: float = 6.0,
+        size_cm: tuple[float, float] = (10.0, 4.0),
+    ) -> None:
+        self.clock = clock
+        self.motors = motors
+        self.dps_at_full = dps_at_full
+        self.cm_s_at_full = cm_s_at_full
+        self.size_cm = size_cm
+        self.axis_deg = axis_deg
+        self.toy = (0.0, distance_cm + TURN_CENTRE_CM)
+        self.x = self.y = self.heading_deg = 0.0
+        self.closest_cm = self.toy[1]
+        self.driven_cm = 0.0
+        self.visible = True
+        self._updated_s = self._frame_s = clock.monotonic()
+        self._tracks = self._capture()
+
+    def snapshot(self) -> PerceptionSnapshot:
+        self._advance()
+        return PerceptionSnapshot(
+            taken_s=self.clock.monotonic(),
+            frame_s=self._frame_s,
+            analysed_s=self._frame_s,
+            tracks=self._tracks,
+            max_age_s=0.5,
+        )
+
+    def toy_seen_from_robot(self) -> tuple[float, float]:
+        """(right, ahead of the front edge) in cm."""
+        dx, dy = self.toy[0] - self.x, self.toy[1] - self.y
+        h = math.radians(self.heading_deg)
+        right = dx * math.cos(h) + dy * math.sin(h)
+        return right, -dx * math.sin(h) + dy * math.cos(h) - TURN_CENTRE_CM
+
+    def off_end_on_deg(self) -> float:
+        """True angle between the toy's axis and the line from the robot's middle to it."""
+        sight = -math.degrees(math.atan2(self.toy[0] - self.x, self.toy[1] - self.y))
+        return abs((self.axis_deg - sight + 90.0) % 180.0 - 90.0)
+
+    def _advance(self) -> None:
+        now = self.clock.monotonic()
+        dt, self._updated_s = now - self._updated_s, now
+        left, right = self.motors.current.left, self.motors.current.right
+        self.heading_deg += (right - left) / 2 * self.dps_at_full * dt
+        forward = (left + right) / 2 * self.cm_s_at_full * dt
+        self.driven_cm += abs(forward)
+        self.x -= forward * math.sin(math.radians(self.heading_deg))
+        self.y += forward * math.cos(math.radians(self.heading_deg))
+        self.closest_cm = min(
+            self.closest_cm, math.hypot(self.toy[0] - self.x, self.toy[1] - self.y)
+        )
+        if now - self._frame_s >= 1 / 15:
+            self._frame_s = now
+            self._tracks = self._capture()
+
+    def _capture(self) -> tuple[Track, ...]:
+        right, ahead = self.toy_seen_from_robot()
+        if not self.visible or ahead < VIEW.ahead_of_front_cm + 1.0:
+            return ()
+        axis = self.axis_deg - self.heading_deg
+        x, y = project(toy_points(right, ahead, axis, self.size_cm))
+        if x.min() < 0.0 or x.max() > 1.0 or y.min() < 0.0 or y.max() > 1.0:
+            return ()
+        body = body_at(right, ahead, axis, self.size_cm)
+        return (
+            Track(
+                track_id=1,
+                label="toy_animal",
+                box=BoundingBox(x1=x.min(), y1=y.min(), x2=x.max(), y2=y.max()),
+                confidence=0.8,
+                hits=3,
+                first_seen_s=0.0,
+                last_seen_s=self._frame_s,
+                confirmed=True,
+                aim=body.center,
+                body=body,
+            ),
+        )

@@ -30,6 +30,7 @@ from jetank.config.facing import FacingConfig
 from jetank.config.grasp import GraspConfig
 from jetank.config.perception import PerceptionConfig
 from jetank.config.recording import ScenesConfig, TeachConfig
+from jetank.config.reposition import RepositionConfig
 from jetank.config.servos import ArmConfig, GripperConfig, ServosConfig
 from jetank.domain.coco import COCO_CLASSES
 from jetank.domain.detection import Response
@@ -337,6 +338,7 @@ class JetankSettings(BaseSettings):
     facing: FacingConfig = FacingConfig()
     approach: ApproachConfig = ApproachConfig()
     grasp: GraspConfig = GraspConfig()
+    reposition: RepositionConfig = RepositionConfig()
     events: EventsConfig = EventsConfig()
     teach: TeachConfig = TeachConfig()
     scenes: ScenesConfig = ScenesConfig()

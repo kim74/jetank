@@ -78,12 +78,29 @@ class ImagePoint(BaseModel):
     y: Unit
 
 
+class BodyShape(BaseModel):
+    """The core of an object's outline (legs, neck and tail peeled off) as an ellipse.
+
+    Attributes:
+        center: Its middle.
+        var_x / var_y / cov_xy: Spread of its cells, in normalised frame coordinates.
+    """
+
+    model_config = _VALUE_OBJECT
+
+    center: ImagePoint
+    var_x: float = Field(ge=0.0)
+    var_y: float = Field(ge=0.0)
+    cov_xy: float
+
+
 class Detection(BaseModel):
     """One object found in one frame.
 
     Attributes:
         aim: Middle of its thickest part (the body, not legs or neck); ``None`` if the model
             gives no outline.
+        body: Shape of its body, for the way it lies; ``None`` like ``aim``.
     """
 
     model_config = _VALUE_OBJECT
@@ -92,6 +109,7 @@ class Detection(BaseModel):
     confidence: Unit
     box: BoundingBox
     aim: ImagePoint | None = None
+    body: BodyShape | None = None
 
 
 class Track(BaseModel):
@@ -103,6 +121,7 @@ class Track(BaseModel):
         first_seen_s / last_seen_s: Monotonic timestamps of the first and latest match.
         confirmed: True once ``hits`` reached the tracker's confirmation threshold.
         aim: Middle of its thickest part, if the model gives outlines.
+        body: Shape of its body, if the model gives outlines.
     """
 
     model_config = _VALUE_OBJECT
@@ -116,6 +135,7 @@ class Track(BaseModel):
     last_seen_s: float
     confirmed: bool = False
     aim: ImagePoint | None = None
+    body: BodyShape | None = None
 
     @property
     def aim_x(self) -> float:

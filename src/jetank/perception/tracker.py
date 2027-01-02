@@ -80,6 +80,7 @@ class IouTracker:
                 update={
                     "box": detections[d].box,
                     "aim": detections[d].aim,
+                    "body": detections[d].body,
                     "confidence": detections[d].confidence,
                     "hits": hits,
                     "last_seen_s": timestamp_s,
@@ -110,6 +111,7 @@ class IouTracker:
             last_seen_s=timestamp_s,
             confirmed=self._config.confirm_hits <= 1,
             aim=detection.aim,
+            body=detection.body,
         )
         self._next_id += 1
         return track

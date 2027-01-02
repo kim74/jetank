@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from jetank.domain.detection import BoundingBox, Detection
 from jetank.domain.perception import FloorMask, FrameAnalysis, NetworkOutputs
-from jetank.perception.aim import thickest_point
+from jetank.perception.aim import aim_of, body_of, peel
 from jetank.perception.toy_mask import without_floor
 
 if TYPE_CHECKING:
@@ -121,11 +121,12 @@ def decode(
     for i in kept:
         if class_ids[i] == floor_id:
             continue
-        aim = None
+        aim = body = None
         if protos is not None:
             masks = _masks(rows[[i], 4 + classes :], corners[[i]], protos, box, settings)
             mask = masks[0] if image is None else without_floor(masks[0], image)
-            aim = thickest_point(mask)
+            layers = peel(mask)
+            aim, body = aim_of(layers), body_of(layers)
         x, y = box.to_frame(corners[i, [0, 2]], corners[i, [1, 3]])
         detections.append(
             Detection(
@@ -134,6 +135,7 @@ def decode(
                 confidence=min(float(confidences[i]), 1.0),
                 box=BoundingBox(x1=float(x[0]), y1=float(y[0]), x2=float(x[1]), y2=float(y[1])),
                 aim=aim,
+                body=body,
             )
         )
     floor = None

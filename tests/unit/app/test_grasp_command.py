@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from jetank.app import grasp_command
+from jetank.app import grasp_attempt, grasp_command
 from jetank.app.cli import main
 from jetank.app.grasp_attempt import describe, grasp_once, grasp_with_retries
 from jetank.app.grasp_command import grasp_poses, label_name, with_tries
 from jetank.app.grasp_rig import GraspingRig
+from jetank.app.line_up import LineUpOutcome
 from jetank.config.settings import DriveConfig, JetankSettings
 from jetank.control.arm import ArmController
 from jetank.control.drive import DriveController
@@ -132,8 +133,13 @@ def simulated_rig(
     )
 
 
-def run_once(rig: GraspingRig, tmp_path: Path, animal: str = "cow") -> tuple[object, list[str]]:
+def run_once(
+    rig: GraspingRig, tmp_path: Path, animal: str = "cow", reposition: bool = False
+) -> tuple[object, list[str]]:
     settings = settings_for_the_simulation(tmp_path)
+    if reposition:
+        enabled = settings.reposition.model_copy(update={"enabled": True})
+        settings = settings.model_copy(update={"reposition": enabled})
     clock = rig.drive._clock  # the simulation's clock
     assert isinstance(clock, FakeClock)
     lines: list[str] = []
@@ -188,6 +194,24 @@ def test_grasp_once_does_not_grasp_without_reaching_the_toy(tmp_path: Path) -> N
     assert attempt is None
     assert lines[-1] == "not grasping: approach ended -"
     assert GraspMemoryDirectory(tmp_path / "memory").animals() == []
+
+
+@pytest.mark.parametrize(
+    ("lined_up", "grasped"),
+    [
+        (LineUpOutcome.READY, True),
+        (LineUpOutcome.STILL_ACROSS, False),
+        (LineUpOutcome.FAILED, False),
+    ],
+)
+def test_with_repositioning_only_a_lined_up_toy_is_grasped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lined_up: LineUpOutcome, grasped: bool
+) -> None:
+    monkeypatch.setattr(grasp_attempt, "line_up", lambda *_: lined_up)
+    rig = simulated_rig(lifts=True, jaws_stop_at=798)
+    attempt, lines = run_once(rig, tmp_path, reposition=True)
+    assert (attempt is not None) is grasped
+    assert any("lining up ended" in line for line in lines) is not grasped
 
 
 def run_with_retries(
