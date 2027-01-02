@@ -11,7 +11,7 @@ from jetank.control.drive import DriveController
 from jetank.domain.lie import Look, merge_looks
 from jetank.drivers.fake import FakeClock, FakeMotorDriver
 from tests.unit.control import lying_toy_helpers
-from tests.unit.control.lying_toy_helpers import LyingToyWorld, body_at
+from tests.unit.control.lying_toy_helpers import LyingToyWorld, shape_of
 
 if TYPE_CHECKING:
     from jetank.domain.detection import BodyShape
@@ -121,9 +121,9 @@ def test_a_toy_seen_only_as_a_rectangle_is_grasped_without_a_detour(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def boxed(*args: float | tuple[float, float]) -> BodyShape:
-        return body_at(*args).model_copy(update={"rectangle": True})  # type: ignore[arg-type]
+        return shape_of(*args).model_copy(update={"rectangle": True})  # type: ignore[arg-type]
 
-    monkeypatch.setattr(lying_toy_helpers, "body_at", boxed)
+    monkeypatch.setattr(lying_toy_helpers, "shape_of", boxed)
     outcome, _, lines = run(axis_deg=90.0)
     assert outcome is LineUpOutcome.READY
     assert not any("driving round" in line for line in lines)

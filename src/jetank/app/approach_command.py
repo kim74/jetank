@@ -89,7 +89,9 @@ def face_and_approach(
     if faced is not FacingOutcome.CENTRED:
         show(f"not approaching: facing ended {faced.value}")
         return None
-    approach = ApproachToy(rig.drive, rig.perception, clock, settings.approach, label)
+    approach = ApproachToy(
+        rig.drive, rig.perception, clock, settings.approach, label, settings.reposition.view
+    )
     status = run_until_done(approach, rig.drive, sleep, period_s, lambda s: show(describe(s)))
     return status.outcome
 

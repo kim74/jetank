@@ -187,6 +187,16 @@ def half_turn(axis_deg: float) -> float:
     return 90.0 - (90.0 - axis_deg) % 180.0
 
 
+def reach_per_drop(y: float, view: FloorViewConfig) -> float | None:
+    """How far ahead something in the middle column at ``y`` is, per cm it is below the camera.
+
+    Returns:
+        The ratio, or ``None`` at or above the horizon.
+    """
+    _, down, ahead = _ray(0.5, y, view)
+    return ahead / down if down > math.sin(_MIN_DEPRESSION) else None
+
+
 def _ray(x: float, y: float, view: FloorViewConfig) -> _Vector:
     """Unit vector (right, down, ahead) seen at normalised image position ``(x, y)``."""
     u, v = x - 0.5, (y - 0.5) / view.aspect

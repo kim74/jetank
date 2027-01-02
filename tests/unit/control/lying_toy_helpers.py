@@ -59,16 +59,28 @@ def spread_legs(body: NDArray[np.float64], spread_cm: float) -> NDArray[np.float
     return np.concatenate([body, legs])
 
 
+def raised_head(body: NDArray[np.float64], top_cm: float) -> NDArray[np.float64]:
+    """``body`` plus a head at its far end that reaches ``top_cm`` above the floor."""
+    end = np.array([np.ptp(body[:, 0]) / 2, 0, top_cm - 2.0])
+    head = ellipsoid(4.0, 2.0)[::3] + end
+    return np.concatenate([body, head])
+
+
 def toy_points(
     right_cm: float,
     ahead_cm: float,
     axis_deg: float,
     size_cm: tuple[float, float] = (10.0, 5.0),
     legs_cm: float = 0.0,
+    head_cm: float = 0.0,
 ) -> NDArray[np.float64]:
     """A toy at this place relative to the robot, its axis at this heading (left positive)."""
     points = ellipsoid(*size_cm)
-    along, across, up = (spread_legs(points, legs_cm) if legs_cm else points).T
+    if legs_cm:
+        points = spread_legs(points, legs_cm)
+    if head_cm:
+        points = raised_head(points, head_cm)
+    along, across, up = points.T
     angle = math.radians(axis_deg)
     return np.stack(
         [
@@ -87,7 +99,11 @@ def body_at(
     size_cm: tuple[float, float] = (10.0, 5.0),
     legs_cm: float = 0.0,
 ) -> BodyShape:
-    x, y = project(toy_points(right_cm, ahead_cm, axis_deg, size_cm, legs_cm))
+    return shape_of(*project(toy_points(right_cm, ahead_cm, axis_deg, size_cm, legs_cm)))
+
+
+def shape_of(x: NDArray[np.float64], y: NDArray[np.float64]) -> BodyShape:
+    """The shape of a body seen as these image points."""
     return BodyShape(
         center=ImagePoint(x=float(x.mean()), y=float(y.mean())),
         var_x=float(x.var()),
@@ -107,6 +123,9 @@ class LyingToyWorld:
         dps_at_full / cm_s_at_full: Turn rate and speed at full track power.
         size_cm: The body's length and width.
         legs_cm: How wide its hind legs are spread; 0 = no legs.
+        head_cm: How high its head at the far end reaches; 0 = no head.
+        cut_off: A toy partly below the frame is seen as far as it is in the frame, instead of
+            not at all.
         arc_share: How well it turns while driving, compared with turning on the spot.
     """
 
@@ -121,6 +140,8 @@ class LyingToyWorld:
         size_cm: tuple[float, float] = (10.0, 4.0),
         legs_cm: float = 0.0,
         arc_share: float = 1.0,
+        head_cm: float = 0.0,
+        cut_off: bool = False,
     ) -> None:
         self.clock = clock
         self.motors = motors
@@ -129,6 +150,8 @@ class LyingToyWorld:
         self.size_cm = size_cm
         self.legs_cm = legs_cm
         self.arc_share = arc_share
+        self.head_cm = head_cm
+        self.cut_off = cut_off
         self.axis_deg = axis_deg
         self.toy = (0.0, distance_cm + TURN_CENTRE_CM)
         self.x = self.y = self.heading_deg = 0.0
@@ -160,6 +183,15 @@ class LyingToyWorld:
         sight = -math.degrees(math.atan2(self.toy[0] - self.x, self.toy[1] - self.y))
         return abs((self.axis_deg - sight + 90.0) % 180.0 - 90.0)
 
+    def whole_middle_y(self) -> float:
+        """Where the middle of the whole toy is in the image, below the frame or not."""
+        return float(self._project()[1].mean())
+
+    def _project(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        right, ahead = self.toy_seen_from_robot()
+        axis = self.axis_deg - self.heading_deg
+        return project(toy_points(right, ahead, axis, self.size_cm, self.legs_cm, self.head_cm))
+
     def _advance(self) -> None:
         now = self.clock.monotonic()
         dt, self._updated_s = now - self._updated_s, now
@@ -178,19 +210,23 @@ class LyingToyWorld:
             self._tracks = self._capture()
 
     def _capture(self) -> tuple[Track, ...]:
-        right, ahead = self.toy_seen_from_robot()
+        ahead = self.toy_seen_from_robot()[1]
         if not self.visible or ahead < VIEW.ahead_of_front_cm + 1.0:
             return ()
-        axis = self.axis_deg - self.heading_deg
-        x, y = project(toy_points(right, ahead, axis, self.size_cm, self.legs_cm))
+        x, y = self._project()
+        whole = True
+        if self.cut_off and y.max() > 1.0:
+            x, y, whole = x[y <= 1.0], y[y <= 1.0], False
+            if len(y) == 0:
+                return ()
         if x.min() < 0.0 or x.max() > 1.0 or y.min() < 0.0 or y.max() > 1.0:
             return ()
-        body = body_at(right, ahead, axis, self.size_cm, self.legs_cm)
+        body = shape_of(x, y)
         return (
             Track(
                 track_id=1,
                 label="toy_animal",
-                box=BoundingBox(x1=x.min(), y1=y.min(), x2=x.max(), y2=y.max()),
+                box=BoundingBox(x1=x.min(), y1=y.min(), x2=x.max(), y2=y.max() if whole else 1.0),
                 confidence=0.8,
                 hits=3,
                 first_seen_s=0.0,
