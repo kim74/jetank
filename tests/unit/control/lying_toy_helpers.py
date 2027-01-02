@@ -107,6 +107,7 @@ class LyingToyWorld:
         dps_at_full / cm_s_at_full: Turn rate and speed at full track power.
         size_cm: The body's length and width.
         legs_cm: How wide its hind legs are spread; 0 = no legs.
+        arc_share: How well it turns while driving, compared with turning on the spot.
     """
 
     def __init__(
@@ -119,6 +120,7 @@ class LyingToyWorld:
         cm_s_at_full: float = 8.4,
         size_cm: tuple[float, float] = (10.0, 4.0),
         legs_cm: float = 0.0,
+        arc_share: float = 1.0,
     ) -> None:
         self.clock = clock
         self.motors = motors
@@ -126,6 +128,7 @@ class LyingToyWorld:
         self.cm_s_at_full = cm_s_at_full
         self.size_cm = size_cm
         self.legs_cm = legs_cm
+        self.arc_share = arc_share
         self.axis_deg = axis_deg
         self.toy = (0.0, distance_cm + TURN_CENTRE_CM)
         self.x = self.y = self.heading_deg = 0.0
@@ -161,7 +164,8 @@ class LyingToyWorld:
         now = self.clock.monotonic()
         dt, self._updated_s = now - self._updated_s, now
         left, right = self.motors.current.left, self.motors.current.right
-        self.heading_deg += (right - left) / 2 * self.dps_at_full * dt
+        share = self.arc_share if left + right else 1.0
+        self.heading_deg += (right - left) / 2 * self.dps_at_full * share * dt
         forward = (left + right) / 2 * self.cm_s_at_full * dt
         self.driven_cm += abs(forward)
         self.x -= forward * math.sin(math.radians(self.heading_deg))

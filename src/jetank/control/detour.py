@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict
 
 from jetank.domain.facing import choose_target
-from jetank.domain.lie import lie_of
+from jetank.domain.lie import bearing_of, lie_of
 from jetank.domain.models import DriveCommand
 
 if TYPE_CHECKING:
@@ -72,15 +72,15 @@ class DetourStatus(BaseModel):
     """Progress of a detour; ``outcome`` is ``None`` until ``phase`` is done.
 
     Attributes:
-        deg_per_turned: Degrees the robot turns on this floor per unit of
-            :attr:`DriveController.turned`; ``None`` until the probe turn has shown it.
+        toy_bearing_deg: Where the toy was found again: its direction, left positive, from
+            the robot's heading before the detour. ``None`` if it was not, or has no outline.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     phase: DetourPhase
     outcome: DetourOutcome | None = None
-    deg_per_turned: float | None = None
+    toy_bearing_deg: float | None = None
 
 
 class DriveDetour:
@@ -123,8 +123,7 @@ class DriveDetour:
             min(config.probe_turn_deg, abs(detour.turn_out_deg)), detour.turn_out_deg
         )
         self._bearing_deg: float | None = None
-        self._turned_before = 0.0
-        self._deg_per_turned: float | None = None
+        self._heading_deg = 0.0  # from the heading at the start, once the probe turn is over
         self._turn_factor = 1.0  # real turn rate / configured one
         self._status = DetourStatus(phase=DetourPhase.PROBING)
 
@@ -177,8 +176,8 @@ class DriveDetour:
         if phase is DetourPhase.DRIVING:
             self._turn(self._detour.turn_back_deg * self._config.first_turn_share, now)
             return self._enter(DetourPhase.TURNING_BACK)
-        if self._toy_now() is not None:
-            return self._finish(DetourOutcome.TOY_IN_VIEW)
+        if (toy := self._toy_now()) is not None:
+            return self._found(toy)
         if now < self._look_until_s:
             return self._enter(DetourPhase.SEARCHING)
         if self._turn_left_deg <= 0.0:
@@ -192,8 +191,10 @@ class DriveDetour:
         self._command = DriveCommand(
             linear=0.0, angular=math.copysign(self._facing.turn_speed, angle_deg)
         )
-        duration_s = abs(angle_deg) / (self._facing.turn_rate_dps * self._turn_factor)
-        self._until_s = now + max(self._facing.min_pulse_s, duration_s)
+        rate_dps = self._facing.turn_rate_dps * self._turn_factor
+        duration_s = max(self._facing.min_pulse_s, abs(angle_deg) / rate_dps)
+        self._until_s = now + duration_s
+        self._heading_deg += math.copysign(duration_s * rate_dps, angle_deg)
 
     def _probe(self, now: float) -> DetourStatus:
         """See where the toy is, turn a little, see where it is then: that is the turn rate."""
@@ -203,11 +204,9 @@ class DriveDetour:
             return (
                 self._status if now < self._look_until_s else self._finish(DetourOutcome.TOY_LOST)
             )
-        ahead_cm = lie.ahead_cm + self._config.turn_centre_cm
-        bearing_deg = -math.degrees(math.atan2(lie.right_cm, ahead_cm))
+        bearing_deg = bearing_of(lie, self._config.turn_centre_cm)
         if self._bearing_deg is None:
             self._bearing_deg = bearing_deg
-            self._turned_before = self._drive.turned
             self._turn(self._probe_deg, now)
             return self._status
         turned_deg = self._bearing_deg - bearing_deg
@@ -216,7 +215,7 @@ class DriveDetour:
         if factor < self._config.min_turn_share:
             return self._finish(DetourOutcome.NOT_TURNED)
         self._turn_factor = factor
-        self._deg_per_turned = turned_deg / (self._drive.turned - self._turned_before)
+        self._heading_deg = turned_deg
         rest_deg = self._detour.turn_out_deg - turned_deg
         if rest_deg * self._detour.turn_out_deg > 0.0:
             self._turn(rest_deg, now)
@@ -230,14 +229,21 @@ class DriveDetour:
         return choose_target(snapshot.seen, self._label, None)
 
     def _enter(self, phase: DetourPhase) -> DetourStatus:
-        self._status = DetourStatus(phase=phase, deg_per_turned=self._deg_per_turned)
+        self._status = DetourStatus(phase=phase)
         return self._status
 
-    def _finish(self, outcome: DetourOutcome) -> DetourStatus:
+    def _found(self, toy: Track) -> DetourStatus:
+        lie = None if toy.body is None else lie_of(toy.body, self._config.view)
+        bearing_deg = None
+        if lie is not None:
+            bearing_deg = self._heading_deg + bearing_of(lie, self._config.turn_centre_cm)
+        return self._finish(DetourOutcome.TOY_IN_VIEW, bearing_deg)
+
+    def _finish(self, outcome: DetourOutcome, toy_bearing_deg: float | None = None) -> DetourStatus:
         self._drive.stop()
         self._command = None
         logger.info("detour: %s", outcome.value)
         self._status = DetourStatus(
-            phase=DetourPhase.DONE, outcome=outcome, deg_per_turned=self._deg_per_turned
+            phase=DetourPhase.DONE, outcome=outcome, toy_bearing_deg=toy_bearing_deg
         )
         return self._status

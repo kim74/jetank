@@ -8,12 +8,14 @@ from jetank.app.line_up import LineUpOutcome, line_up
 from jetank.app.standing_rig import TurningRig
 from jetank.config.settings import JetankSettings
 from jetank.control.drive import DriveController
+from jetank.domain.lie import Look, merge_looks
 from jetank.drivers.fake import FakeClock, FakeMotorDriver
 from tests.unit.control import lying_toy_helpers
 from tests.unit.control.lying_toy_helpers import LyingToyWorld, body_at
 
 if TYPE_CHECKING:
     from jetank.domain.detection import BodyShape
+    from jetank.domain.lie import ToyLie
 
 
 def run(
@@ -21,6 +23,7 @@ def run(
     dps: float = 25.0,
     cps: float = 8.4,
     legs_cm: float = 0.0,
+    arc_share: float = 1.0,
     **reposition: float,
 ) -> tuple[LineUpOutcome, LyingToyWorld, list[str]]:
     settings = JetankSettings.model_validate(
@@ -32,7 +35,13 @@ def run(
     )
     clock, motors = FakeClock(100.0), FakeMotorDriver()
     world = LyingToyWorld(
-        clock, motors, axis_deg=axis_deg, dps_at_full=dps, cm_s_at_full=cps, legs_cm=legs_cm
+        clock,
+        motors,
+        axis_deg=axis_deg,
+        dps_at_full=dps,
+        cm_s_at_full=cps,
+        legs_cm=legs_cm,
+        arc_share=arc_share,
     )
     rig = TurningRig(perception=world, drive=DriveController(motors, clock, settings.drive))
     lines: list[str] = []
@@ -69,6 +78,25 @@ def test_spread_legs_do_not_hide_that_the_robot_is_at_the_end(axis_deg: float, d
     assert world.off_end_on_deg() < 50
     assert world.closest_cm > 15
     assert any("this look alone" in line for line in lines)
+
+
+@pytest.mark.parametrize("axis_deg", [90.0, -70.0])
+@pytest.mark.parametrize("dps", [19.0, 25.0, 35.0])
+def test_the_heading_at_the_second_look_is_right_even_if_steering_hardly_turns(
+    monkeypatch: pytest.MonkeyPatch, axis_deg: float, dps: float
+) -> None:
+    """2027-01-02: counted from the track power the robot had turned 122 degrees, really 84."""
+    seen: list[Look] = []
+
+    def spy(looks: list[Look]) -> ToyLie:
+        seen[:] = looks
+        return merge_looks(looks)
+
+    monkeypatch.setattr("jetank.app.line_up.merge_looks", spy)
+    _, world, lines = run(axis_deg, dps, arc_share=0.3)
+    assert len(seen) == 2, lines
+    turned = seen[1].heading_deg - seen[0].heading_deg
+    assert turned == pytest.approx(world.heading_deg, abs=10)
 
 
 def test_a_robot_that_loses_the_toy_from_the_start_fails() -> None:

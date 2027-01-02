@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from jetank.config.facing import FacingConfig
@@ -53,14 +55,12 @@ def test_the_toy_is_found_again_from_its_end_whatever_the_floor(dps: float) -> N
 
 
 @pytest.mark.parametrize("dps", [18.0, 25.0, 33.0])
-def test_the_heading_after_a_detour_is_known_whatever_the_floor(dps: float) -> None:
+def test_the_direction_to_the_toy_after_a_detour_is_known_whatever_the_floor(dps: float) -> None:
     rig = Rig(dps=dps)
-    before = rig.drive.turned
-    assert rig.detour.status.deg_per_turned is None
-    rig.run()
-    rate = rig.detour.status.deg_per_turned
-    assert rate is not None
-    assert (rig.drive.turned - before) * rate == pytest.approx(rig.world.heading_deg, abs=8)
+    assert rig.run() is DetourOutcome.TOY_IN_VIEW
+    dx, dy = rig.world.toy[0] - rig.world.x, rig.world.toy[1] - rig.world.y
+    found_deg = rig.detour.status.toy_bearing_deg
+    assert found_deg == pytest.approx(-math.degrees(math.atan2(dx, dy)), abs=8)
 
 
 def test_a_robot_that_cannot_turn_does_not_drive_at_the_toy() -> None:

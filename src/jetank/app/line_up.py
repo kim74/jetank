@@ -18,7 +18,7 @@ from jetank.control.detour import DetourOutcome, DriveDetour
 from jetank.control.look_at_lie import LookAtLie
 from jetank.domain.approach import ApproachOutcome
 from jetank.domain.detour import LieVerdict, judge_lie, plan_detour
-from jetank.domain.lie import Look, merge_looks
+from jetank.domain.lie import Look, bearing_of, merge_looks
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -61,8 +61,8 @@ def line_up(
     period_s = settings.teleop.tick_period_s
     near = near_toy(looking_distance(settings))
     looks: list[Look] = []
-    heading_deg = 0.0
-    turned, deg_per_turned = rig.drive.turned, None
+    heading_deg = 0.0  # from the first look
+    toy_bearing_deg: float | None = None
     for detours in range(config.max_detours + 1):
         reached = face_and_approach(rig, near, label, clock, sleep, show)
         if reached not in _NEAR_ENOUGH:
@@ -72,9 +72,12 @@ def line_up(
         if lie is None:
             show("cannot tell how the toy lies")
             return LineUpOutcome.FAILED
-        if deg_per_turned is not None:
-            heading_deg += (rig.drive.turned - turned) * deg_per_turned
-        turned = rig.drive.turned
+        if toy_bearing_deg is None:
+            looks.clear()  # the headings of earlier looks cannot be compared with this one
+        else:
+            # Since the toy was found again, the robot turned on the spot and drove at it: seen
+            # from above, the line of sight still points the same way.
+            heading_deg += toy_bearing_deg - bearing_of(lie, config.turn_centre_cm)
         looks.append(Look(lie=lie, heading_deg=heading_deg))
         if len(looks) > 1:
             show(f"this look alone: {lie.off_deg:.0f} deg from end-on; together with the others:")
@@ -99,7 +102,7 @@ def line_up(
         status = run_until_done(
             behaviour, rig.drive, sleep, period_s, lambda s: show(s.phase.value.replace("_", " "))
         )
-        deg_per_turned = status.deg_per_turned
+        toy_bearing_deg = status.toy_bearing_deg
         if status.outcome is not DetourOutcome.TOY_IN_VIEW:
             show(f"detour ended {'-' if status.outcome is None else status.outcome.value}")
             return LineUpOutcome.FAILED

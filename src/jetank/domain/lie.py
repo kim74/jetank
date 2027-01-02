@@ -130,6 +130,11 @@ def combine(lies: Sequence[ToyLie]) -> ToyLie:
     )
 
 
+def bearing_of(lie: ToyLie, turn_centre_cm: float) -> float:
+    """Direction to the toy from the point the robot turns around, left positive, in degrees."""
+    return -math.degrees(math.atan2(lie.right_cm, lie.ahead_cm + turn_centre_cm))
+
+
 class Look(BaseModel):
     """How a toy lay in one look, and which way the robot faced then.
 
