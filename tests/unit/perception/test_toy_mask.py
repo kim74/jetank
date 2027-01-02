@@ -49,6 +49,31 @@ def test_floor_and_shadow_between_the_legs_are_cut_out() -> None:
     assert after.y * 120 == pytest.approx(76, abs=1.5)  # on the body
 
 
+def with_colour_cast(image: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    """The camera's cast: green in the middle of the frame, pink towards its edges."""
+    height, width = image.shape[:2]
+    rows, cols = np.mgrid[:height, :width]
+    distance = np.hypot((rows / height - 0.5) * height / width, cols / width - 0.5)
+    green = 1 + 0.35 * np.exp(-((distance / 0.25) ** 2))
+    cast = np.stack([np.ones_like(green), green, np.ones_like(green)], axis=-1)
+    return np.clip(image * cast * 0.75, 0, 255).astype(np.uint8)
+
+
+def test_floor_in_the_green_middle_of_the_frame_is_not_taken_for_toy() -> None:
+    # 2027-01-02: a capricorn below the middle of the frame; the green floor beyond it stayed in
+    # its mask, parts of its body were cut out, and the jaws closed on its neck.
+    image = scene()
+    paint(image, slice(75, 105), slice(50, 90), (62, 68, 84))
+    mask = box_mask(slice(52, 107), slice(44, 104))
+    toy = without_floor(mask, with_colour_cast(image))
+    assert toy[77:103, 52:88].mean() > 0.95
+    assert toy[54:72].sum() < 0.05 * mask[54:72].sum()
+    aim = thickest_point(toy)
+    assert aim is not None
+    assert aim.y * 120 == pytest.approx(90, abs=2)
+    assert aim.x * 160 == pytest.approx(70, abs=2)
+
+
 def test_pale_lines_in_a_coat_are_filled() -> None:
     image = scene()
     paint(image, slice(60, 80), slice(50, 80), BROWN)

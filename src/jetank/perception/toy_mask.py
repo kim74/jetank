@@ -26,6 +26,9 @@ RING_FROM: Final = 1
 RING_TO: Final = 6
 #: Fewest floor cells to judge the floor's tint by.
 MIN_FLOOR_CELLS: Final = 30
+#: The floor's tint is fitted this often, each time to the best-fitting share of its cells.
+FIT_ROUNDS: Final = 3
+FIT_SHARE: Final = 0.85
 #: Smallest tint difference (in log colour ratios) that tells toy from floor. The giraffe
 #: gave 0.15-0.22, on tiles and carpet.
 MIN_CONTRAST: Final = 0.08
@@ -64,7 +67,8 @@ def without_floor(mask: NDArray[np.bool_], image: NDArray[np.uint8]) -> NDArray[
     if int(ring.sum()) < MIN_FLOOR_CELLS:
         return mask
 
-    difference = _difference_from_floor(_tint(pixels, inside.shape), ring)
+    surface = _cast_terms(height, width)[window]
+    difference = _difference_from_floor(_tint(pixels, inside.shape), ring, surface)
     threshold = _split(difference[inside])
     if threshold < max(MIN_CONTRAST, float(np.quantile(difference[ring], FLOOR_QUANTILE))):
         return mask
@@ -87,19 +91,41 @@ def _tint(pixels: NDArray[np.uint8], shape: tuple[int, ...]) -> NDArray[np.float
     return tint
 
 
+def _cast_terms(height: int, width: int) -> NDArray[np.float64]:
+    """The terms of the surface that describes the camera's colour cast, per cell of the frame.
+
+    The cast is green in the middle of the frame and pink towards its edges (2026-12-29, tiles
+    and carpet), so it bends around the frame's middle: besides a second-degree surface there
+    are terms with the squared distance from there.
+    """
+    rows, cols = np.mgrid[:height, :width]
+    y = ((rows + 0.5) / height - 0.5) * height / width
+    x = (cols + 0.5) / width - 0.5
+    distance2 = y * y + x * x
+    terms: NDArray[np.float64] = np.stack(
+        [
+            *(np.ones_like(x), y, x, y * y, y * x, x * x),
+            *(distance2 * distance2, distance2 * y, distance2 * x),
+        ],
+        axis=-1,
+    )
+    return terms
+
+
 def _difference_from_floor(
-    tint: NDArray[np.float64], ring: NDArray[np.bool_]
+    tint: NDArray[np.float64], ring: NDArray[np.bool_], surface: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     """How far each cell's tint is from the floor's there.
 
-    The camera's pink cast varies over the image, so the floor's tint is a plane fitted to the
-    ring rather than one value.
+    The camera's colour cast varies over the image, so the floor's tint is a surface fitted to
+    the ring rather than one value. The ring also holds other things (tile joints, other
+    toys): the cells that fit worst are left out and the surface is fitted again.
     """
-    height, width = ring.shape
-    rows, cols = np.mgrid[:height, :width]
-    plane = np.stack([np.ones(ring.shape), rows / height, cols / width], axis=-1)
-    fit, *_ = np.linalg.lstsq(plane[ring], tint[ring], rcond=None)
-    difference: NDArray[np.float64] = np.linalg.norm(tint - plane @ fit, axis=-1)
+    floor = ring
+    for _ in range(FIT_ROUNDS):
+        fit, *_ = np.linalg.lstsq(surface[floor], tint[floor], rcond=None)
+        difference: NDArray[np.float64] = np.linalg.norm(tint - surface @ fit, axis=-1)
+        floor = ring & (difference <= np.quantile(difference[ring], FIT_SHARE))
     return difference
 
 
