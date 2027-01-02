@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from jetank.config.settings import JetankSettings
-    from jetank.domain.servo import ArmPose
+    from jetank.domain.servo import ArmPose, ServoState
     from jetank.interfaces.clock import Clock
     from jetank.interfaces.perception_feed import PerceptionFeed
 
@@ -51,6 +51,7 @@ class GraspingRig:
         arm: Holds and moves the arm.
         gripper: Opens and closes the jaws, with the torque cap.
         jpeg: The newest camera frame as a JPEG, or ``None`` if there is none.
+        servos: Reads all servos of the arm and the gripper.
     """
 
     perception: PerceptionFeed
@@ -58,6 +59,7 @@ class GraspingRig:
     arm: ArmController
     gripper: GripperController
     jpeg: Callable[[], bytes | None]
+    servos: Callable[[], tuple[ServoState, ...]] = tuple
 
     @property
     def turning(self) -> TurningRig:
@@ -105,4 +107,11 @@ def open_grasping_rig(
         frame = frames.latest()
         return None if frame is None else encode_jpeg(frame, quality)
 
-    return GraspingRig(perception=loop, drive=drive, arm=arm, gripper=gripper, jpeg=jpeg)
+    ids = sorted({j.servo_id for j in settings.arm.joints.values()} | {config.calibration.servo_id})
+
+    def servos() -> tuple[ServoState, ...]:
+        return tuple(bus.read_state(servo_id) for servo_id in ids)
+
+    return GraspingRig(
+        perception=loop, drive=drive, arm=arm, gripper=gripper, jpeg=jpeg, servos=servos
+    )

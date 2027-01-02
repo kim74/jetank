@@ -29,7 +29,7 @@ from jetank.config.dataset import DatasetConfig
 from jetank.config.facing import FacingConfig
 from jetank.config.grasp import GraspConfig
 from jetank.config.perception import PerceptionConfig
-from jetank.config.recording import ScenesConfig, TeachConfig
+from jetank.config.recording import RunsConfig, ScenesConfig, TeachConfig
 from jetank.config.reposition import RepositionConfig
 from jetank.config.servos import ArmConfig, GripperConfig, ServosConfig
 from jetank.domain.coco import COCO_CLASSES
@@ -348,6 +348,7 @@ class JetankSettings(BaseSettings):
     events: EventsConfig = EventsConfig()
     teach: TeachConfig = TeachConfig()
     scenes: ScenesConfig = ScenesConfig()
+    runs: RunsConfig = RunsConfig()
     dataset: DatasetConfig = DatasetConfig()
 
     @model_validator(mode="after")

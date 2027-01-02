@@ -81,6 +81,13 @@ scenes:                   # camera scenes recorded with the teleop page's Scenes
   auto_period_s: 2.0      # "Auto" records one scene this often...
   auto_limit_s: 300       # ...and stops by itself after this long
 
+runs:                     # the log of every grasp run: steps, what was seen, servos, photos (`jetank runs`)
+  enabled: true
+  directory: data/runs    # one folder per run; the photos show your home, keep them out of git
+  sample_period_s: 0.1
+  photo_period_s: 0.5
+  min_free_mb: 2000       # no photos while less than this is free on the disk
+
 dataset:                  # detector training data made from the scenes (photos: keep out of git)
   labelling_directory: data/labelling  # `jetank scenes export` -> label with X-AnyLabeling
   directory: data/dataset # `jetank dataset build` writes the YOLO segmentation dataset here

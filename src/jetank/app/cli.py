@@ -25,6 +25,7 @@ from jetank.app.grasp_command import GraspOptions, cmd_grasp
 from jetank.app.measure_command import MeasureOptions, cmd_measure, cmd_measure_report
 from jetank.app.pose_review import cmd_review_poses
 from jetank.app.prelabel_command import cmd_prelabel
+from jetank.app.runs_command import cmd_runs
 from jetank.app.scene_commands import cmd_scenes
 from jetank.app.scene_review import cmd_review_scenes
 from jetank.app.signals import raise_on_termination_signals
@@ -206,6 +207,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "grasp":
             chosen = GraspOptions(args.animal, args.floor, args.label, args.tries, args.repeat)
             return cmd_grasp(settings, chosen)
+        if args.command == "runs":
+            return cmd_runs(settings, args.action, args.text, args.run)
         if args.command == "approach":
             pose = None if args.pose == "none" else args.pose
             return cmd_approach(settings, args.label, pose, args.repeat)

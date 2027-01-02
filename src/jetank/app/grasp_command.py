@@ -1,7 +1,7 @@
 """
 ``jetank grasp``: face the nearest toy, drive up to it, grasp it and check that it came off the
 floor (M4); then put it back down. A miss is tried again (:mod:`jetank.app.grasp_attempt`).
-Every attempt is saved in the animal's folder.
+Every attempt is saved in the animal's folder, and every run in ``runs.directory``.
 
 Layer: app
 
@@ -25,17 +25,25 @@ from pydantic import TypeAdapter, ValidationError
 
 from jetank.app.grasp_attempt import grasp_with_retries
 from jetank.app.grasp_rig import open_grasping_rig
+from jetank.app.run_recorder import RunRecorder
+from jetank.app.runs_command import run_store
+from jetank.app.software import software_version
 from jetank.app.standing_rig import arm_pose, target_label
 from jetank.config.grasp import GraspConfig
 from jetank.control.grasp import GraspPoses
 from jetank.domain.grasp import GraspOutcome, GraspSubject
-from jetank.domain.records import LabelName
+from jetank.domain.records import LabelName, record_id_for
+from jetank.domain.run_log import RunRecord
 from jetank.drivers.grasp_memory_directory import GraspMemoryDirectory
 from jetank.drivers.system_clock import SystemClock
 from jetank.errors import JetankError
 
 if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
+    from jetank.app.grasp_rig import GraspingRig
     from jetank.config.settings import JetankSettings
+    from jetank.interfaces.clock import Clock
 
 logger = logging.getLogger(__name__)
 
@@ -110,9 +118,21 @@ def cmd_grasp(settings: JetankSettings, options: GraspOptions) -> int:
         outcome: GraspOutcome | None = None
         try:
             while True:
-                attempt = grasp_with_retries(
-                    rig, settings, poses, target, subject, clock, time.sleep, memory, _now
-                )
+                with _recorder(rig, settings, subject, clock) as recorder:
+                    attempt = grasp_with_retries(
+                        rig,
+                        settings,
+                        poses,
+                        target,
+                        subject,
+                        clock,
+                        time.sleep,
+                        memory,
+                        _now,
+                        print if recorder is None else recorder.show,
+                    )
+                    if recorder is not None:
+                        recorder.grasped(attempt)
                 outcome = None if attempt is None else attempt.outcome
                 if not options.repeat or not _again():
                     break
@@ -121,6 +141,32 @@ def cmd_grasp(settings: JetankSettings, options: GraspOptions) -> int:
             logger.info("grasp stopped: %s", exc or "Ctrl-C")
             return 2
     return 0 if outcome is not None and outcome.lifted else 2
+
+
+def _recorder(
+    rig: GraspingRig, settings: JetankSettings, subject: GraspSubject, clock: Clock
+) -> AbstractContextManager[RunRecorder | None]:
+    """Records one run, if that is switched on."""
+    if not settings.runs.enabled:
+        return contextlib.nullcontext()
+    started_at = _now()
+    run = RunRecord(
+        run_id=record_id_for(started_at),
+        started_at=started_at,
+        command="grasp",
+        software=software_version(),
+        subject=subject,
+    )
+    return RunRecorder(
+        run_store(settings),
+        run,
+        settings.model_dump_json(indent=2),
+        settings.runs,
+        clock,
+        rig.perception,
+        rig.jpeg,
+        rig.servos,
+    )
 
 
 def grasp_poses(settings: JetankSettings) -> GraspPoses:

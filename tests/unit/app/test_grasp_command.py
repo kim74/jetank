@@ -19,8 +19,10 @@ from jetank.control.grasp import GraspPhase, GraspStatus
 from jetank.control.gripper import GripperController
 from jetank.domain.grasp import GraspAttempt, GraspOutcome, GraspSubject, JawReading
 from jetank.domain.perception import PerceptionFault, PerceptionSnapshot
+from jetank.domain.run_log import RunResult
 from jetank.drivers.fake import FakeClock, FakeMotorDriver, FakeServo
 from jetank.drivers.grasp_memory_directory import GraspMemoryDirectory
+from jetank.drivers.run_directory import RunDirectory
 from jetank.errors import JetankError
 from tests.unit.control.approach_helpers import STRAIGHT_X, DrivingWorld
 from tests.unit.control.test_grasp import GRIPPER, JOINTS, POSES, JawsBus
@@ -299,6 +301,7 @@ def fake_config(tmp_path: Path, extra: str = POSES_YAML) -> Path:
     config = tmp_path / "jetank.yaml"
     config.write_text(
         "detector: {class_names: [toy_animal, floor], floor_label: floor, responses: {}}\n"
+        f"runs: {{directory: {tmp_path / 'runs'}}}\n"
         f"grasp: {{memory_directory: {tmp_path / 'memory'}}}\n" + extra,
         encoding="utf-8",
     )
@@ -317,6 +320,22 @@ def test_grasp_on_fakes_finds_no_toy_and_exits_2(
 ) -> None:
     assert main(["--config", str(fake_config(tmp_path)), "grasp", "--animal", "cow"]) == 2
     assert "not grasping" in capsys.readouterr().out
+    (run,) = RunDirectory(tmp_path / "runs", min_free_mb=0).runs()
+    assert run.result is RunResult.NOT_REACHED
+    assert run.subject.animal == "cow"
+    assert "not grasping" in run.detail
+
+
+@pytest.mark.usefixtures("no_waiting")
+def test_grasp_records_nothing_if_switched_off(
+    tmp_path: Path,
+) -> None:
+    config = fake_config(tmp_path)
+    config.write_text(
+        config.read_text().replace("runs: {directory", "runs: {enabled: false, directory")
+    )
+    assert main(["--config", str(config), "grasp", "--animal", "cow"]) == 2
+    assert not (tmp_path / "runs").exists()
 
 
 def test_grasp_refuses_an_odd_animal_name(
@@ -353,14 +372,21 @@ def test_grasp_repeats_until_quit_and_exits_0_after_a_lift(
     outcomes = iter([GraspOutcome.MISSED, GraspOutcome.HELD_THIN])
     calls: list[str] = []
 
-    def fake_once(*args: object, **kwargs: object) -> object:
+    def fake_once(*args: object, **kwargs: object) -> GraspAttempt:
         calls.append("attempt")
-        return type("Attempt", (), {"outcome": next(outcomes)})()
+        return GraspAttempt(
+            record_id="20270102-131556-225343",
+            recorded_at=datetime(2027, 1, 2, tzinfo=timezone.utc),
+            outcome=next(outcomes),
+        )
 
     monkeypatch.setattr(grasp_command, "grasp_with_retries", fake_once)
     argv = ["--config", str(fake_config(tmp_path)), "grasp", "--repeat"]
     assert main(argv) == 0
     assert calls == ["attempt", "attempt"]
+    runs = RunDirectory(tmp_path / "runs", min_free_mb=0).runs()
+    assert [run.grasp for run in runs] == [GraspOutcome.MISSED, GraspOutcome.HELD_THIN]
+    assert runs[-1].attempt_id == "20270102-131556-225343"
 
 
 @pytest.mark.usefixtures("no_waiting")

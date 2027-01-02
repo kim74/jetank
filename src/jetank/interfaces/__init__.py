@@ -15,6 +15,7 @@ from jetank.interfaces.inference import InferenceEngine
 from jetank.interfaces.motors import MotorDriver
 from jetank.interfaces.perception_feed import PerceptionFeed
 from jetank.interfaces.power import PowerMonitor
+from jetank.interfaces.run_store import RunStore
 from jetank.interfaces.scene_store import SceneStore
 from jetank.interfaces.servo import SerialPort, ServoBus
 from jetank.interfaces.tracker import ObjectTracker
@@ -36,6 +37,7 @@ __all__ = [
     "ObjectTracker",
     "PerceptionFeed",
     "PowerMonitor",
+    "RunStore",
     "SceneStore",
     "SerialPort",
     "ServoBus",

@@ -243,6 +243,14 @@ def build_parser() -> argparse.ArgumentParser:
         "grasp.max_tries)",
     )
     grasp.add_argument("--repeat", action="store_true", help="after each run, Enter starts another")
+    runs = commands.add_parser(
+        "runs",
+        help="the recorded grasp runs: 'list' them, 'show' one step by step, or 'note' what you "
+        'saw, e.g. jetank runs note "gripped by the neck"',
+    )
+    runs.add_argument("action", choices=["list", "show", "note"])
+    runs.add_argument("text", nargs="?", help="the note")
+    runs.add_argument("--run", help="ID of the run (default: the last one)")
     dataset = commands.add_parser(
         "dataset",
         help="'build': check the outlines drawn on the exported scenes and write the YOLO "

@@ -1,5 +1,6 @@
 """
-Configuration of what the teleop page records: taught grasp poses and scenes for training.
+Configuration of what the teleop page records: taught grasp poses and scenes for training;
+and of the log of every run.
 
 Layer: config
 """
@@ -51,3 +52,24 @@ class ScenesConfig(BaseModel):
         if self.auto_limit_s < self.auto_period_s:
             raise ValueError("scenes.auto_limit_s must be at least scenes.auto_period_s")
         return self
+
+
+class RunsConfig(BaseModel):
+    """The log of every run (``jetank runs``), to see later what to improve.
+
+    Attributes:
+        enabled: Record runs.
+        directory: A folder per run is written here. The photos show your home, so keep the
+            directory out of git (``data/`` is ignored).
+        sample_period_s: Seconds between looks at what the camera model sees.
+        photo_period_s: Seconds between photos.
+        min_free_mb: No photos are saved while less than this is free on the disk.
+    """
+
+    model_config = SECTION
+
+    enabled: bool = True
+    directory: Path = Path("data/runs")
+    sample_period_s: float = Field(default=0.1, ge=0.02, le=10.0)
+    photo_period_s: float = Field(default=0.5, ge=0.1, le=60.0)
+    min_free_mb: float = Field(default=2000.0, ge=0.0)
