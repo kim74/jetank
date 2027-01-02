@@ -189,17 +189,18 @@ reposition:               # before grasping: look how the toy lies; across = dri
                           # ~70 cm of free floor all round the toy. Simulated only, off by default
   enabled: false
   view:                   # camera geometry in the search pose: fitted for camera_tilt 684 ONLY
-    height_cm: 9.2        # fitted to a toy photographed at 10-30 cm (2027-01-02)
-    pitch_deg: 30
-    ahead_of_front_cm: 4.4
-  look_aim: 0.47          # stop ~19 cm away to look: farther off the view is too flat to tell
+    height_cm: 9.2        # fitted to toy distances, a tape on the floor and the tile joints (2027-01-02)
+    pitch_deg: 32
+    fov_deg: 121.5
+    ahead_of_front_cm: 5.5
+  look_aim: 0.45          # stop ~20 cm away to look: farther off the view is too flat to tell
   max_off_deg: 50         # turned up to this far from end-on is grasped (missed at 75, by the neck
                           # at 64, good grips at 13, 17 and 40, 2027-01-02)
   max_detours: 2          # still across after these: leave the toy alone
   standoff_cm: 30         # the detour ends this far from the toy (to the robot's middle)
   clearance_cm: 18        # and never plans to come closer than this
-  turn_centre_cm: 10      # assumed, NOT MEASURED: turning point behind the front edge
-  drive_speed_cps: 6      # estimated from approaches on tile at drive.max_speed 1.0
+  turn_centre_cm: 3.5     # measured on tile, 2027-01-02: turning point behind the front edge
+  drive_speed_cps: 8.4    # measured on tile at drive.max_speed 1.0
 
 grasp:                    # M4 `jetank grasp --animal cow`: approach, grasp, check, put back
   pre_grasp_pose: pre_grasp  # names in arm.poses

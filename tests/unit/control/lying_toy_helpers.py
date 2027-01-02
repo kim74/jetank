@@ -94,7 +94,7 @@ class LyingToyWorld:
         distance_cm: float = 50.0,
         axis_deg: float = 90.0,
         dps_at_full: float = 25.0,
-        cm_s_at_full: float = 6.0,
+        cm_s_at_full: float = 8.4,
         size_cm: tuple[float, float] = (10.0, 4.0),
     ) -> None:
         self.clock = clock

@@ -11,7 +11,7 @@ from tests.unit.control.lying_toy_helpers import LyingToyWorld
 
 
 def run(
-    axis_deg: float, dps: float = 25.0, cps: float = 6.0, **reposition: float
+    axis_deg: float, dps: float = 25.0, cps: float = 8.4, **reposition: float
 ) -> tuple[LineUpOutcome, LyingToyWorld, list[str]]:
     settings = JetankSettings.model_validate(
         {
@@ -37,7 +37,7 @@ def test_a_toy_lying_end_on_needs_no_detour() -> None:
 
 
 @pytest.mark.parametrize("axis_deg", [90.0, 65.0, -70.0])
-@pytest.mark.parametrize(("dps", "cps"), [(25.0, 6.0), (35.0, 4.0), (19.0, 7.5)])
+@pytest.mark.parametrize(("dps", "cps"), [(25.0, 8.4), (35.0, 6.0), (19.0, 10.5)])
 def test_a_toy_lying_across_is_driven_round_to_its_end(
     axis_deg: float, dps: float, cps: float
 ) -> None:

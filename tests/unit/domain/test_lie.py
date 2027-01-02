@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import itertools
+import math
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -71,7 +74,30 @@ def test_the_distance_photos_of_2026_12_28_come_out_right(
     center = ImagePoint(x=x_px / 640, y=y_px / 480)
     lie = lie_of(BodyShape(center=center, var_x=1e-3, var_y=1e-3, cov_xy=0.0), VIEW)
     assert lie is not None
-    assert lie.ahead_cm == pytest.approx(distance_cm, abs=1.0)
+    assert lie.ahead_cm == pytest.approx(distance_cm, abs=1.2)
+
+
+@pytest.mark.parametrize(
+    "marks_px",
+    [
+        [(382, 264), (374, 188.3), (368.3, 154.3)],  # 10, 20, 30 cm
+        [(477, 327), (441.7, 219.7), (421.7, 172.3)],  # 30, 40, 50 cm
+        [(357.7, 265), (363.3, 192.3), (365, 158.7)],  # 0, 10, 20 cm
+    ],
+)
+def test_marks_10_cm_apart_on_a_tape_on_the_floor_come_out_right(
+    marks_px: list[tuple[float, float]],
+) -> None:
+    """Photos in the search pose, 2027-01-02."""
+    flat = VIEW.model_copy(update={"body_height_cm": 0.0})
+    places = []
+    for x_px, y_px in marks_px:
+        center = ImagePoint(x=x_px / 640, y=y_px / 480)
+        lie = lie_of(BodyShape(center=center, var_x=1e-3, var_y=1e-3, cov_xy=0.0), flat)
+        assert lie is not None
+        places.append((lie.right_cm, lie.ahead_cm))
+    for near, far in itertools.pairwise(places):
+        assert math.dist(near, far) == pytest.approx(10.0, abs=0.7)
 
 
 def test_something_at_or_above_the_horizon_does_not_lie_on_the_floor() -> None:

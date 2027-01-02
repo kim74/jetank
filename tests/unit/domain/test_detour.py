@@ -42,7 +42,7 @@ def after(detour: Detour) -> tuple[float, float, float]:
 @given(
     axis=st.floats(50.0, 90.0) | st.floats(-89.9, -50.0),
     right=st.floats(-3.0, 3.0),
-    ahead=st.floats(16.0, 24.0),
+    ahead=st.floats(20.0, 28.0),
 )
 def test_a_detour_ends_in_line_with_the_body_and_facing_it(
     axis: float, right: float, ahead: float
@@ -72,7 +72,13 @@ def test_a_long_way_is_cut_short_but_still_faces_the_toy() -> None:
     assert detour is not None
     assert detour.drive_cm == pytest.approx(20.0)
     x, y, heading = after(detour)
-    assert abs((heading + math.degrees(math.atan2(-x, 28 - y)) + 180) % 360 - 180) < 0.01
+    assert (
+        abs(
+            (heading + math.degrees(math.atan2(-x, 18 + CONFIG.turn_centre_cm - y)) + 180) % 360
+            - 180
+        )
+        < 0.01
+    )
 
 
 def test_without_room_there_is_no_detour() -> None:

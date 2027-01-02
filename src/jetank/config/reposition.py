@@ -31,9 +31,9 @@ class FloorViewConfig(BaseModel):
 
     height_cm: float = Field(default=9.2, gt=0.0, le=50.0)
     body_height_cm: float = Field(default=1.5, ge=0.0, le=10.0)
-    pitch_deg: float = Field(default=30.0, ge=0.0, lt=90.0)
-    fov_deg: float = Field(default=117.0, ge=30.0, le=170.0)
-    ahead_of_front_cm: float = Field(default=4.4, ge=-20.0, le=30.0)
+    pitch_deg: float = Field(default=32.0, ge=0.0, lt=90.0)
+    fov_deg: float = Field(default=121.5, ge=30.0, le=170.0)
+    ahead_of_front_cm: float = Field(default=5.5, ge=-20.0, le=30.0)
     aspect: float = Field(default=4 / 3, gt=0.5, lt=3.0)
 
     @model_validator(mode="after")
@@ -53,8 +53,8 @@ class RepositionConfig(BaseModel):
     Attributes:
         enabled: Whether ``jetank grasp`` does this at all.
         view: The camera geometry in the search pose.
-        look_aim: How far down the image the toy's body is when the robot stops to look (0.47
-            is ~19 cm). Farther away the camera looks too flat to tell the direction.
+        look_aim: How far down the image the toy's body is when the robot stops to look (0.45
+            is ~20 cm). Farther away the camera looks too flat to tell the direction.
         near_dead_band / near_correction: Replace ``facing.dead_band`` and ``facing.correction``
             close to the toy. The camera is well ahead of the point the robot turns around, so
             there a turn moves the toy about twice as far in the image (the shortest pulse by
@@ -68,10 +68,11 @@ class RepositionConfig(BaseModel):
         max_detours: Detours per toy; still across after these, it is left alone.
         standoff_cm: Where the detour ends: this far from the toy to the robot's middle.
         clearance_cm: The robot's middle keeps at least this far from the toy's middle.
-        turn_centre_cm: The middle it turns around, behind its front edge (assumed, not measured).
+        turn_centre_cm: The middle it turns around, behind its front edge (measured
+            on tile with a tape on the floor, 2027-01-02; the same turning left and right).
         drive_command: Forward command during the detour, before the drive limit scales it.
-        drive_speed_cps: Speed at that command, cm/s (estimated from approaches on tile of
-            2027-01-02, ``drive.max_speed`` 1.0).
+        drive_speed_cps: Speed at that command, cm/s (measured on tile, 2027-01-02, with
+            ``drive.max_speed`` 1.0; the robot also veers ~1 degree to the left per 10 cm).
         max_drive_cm: Longest straight drive of a detour.
         probe_turn_deg: First part of the turn away from the toy, small enough to keep it in view:
             how far the robot really turned gives the turn rate on this floor.
@@ -88,7 +89,7 @@ class RepositionConfig(BaseModel):
 
     enabled: bool = False
     view: FloorViewConfig = FloorViewConfig()
-    look_aim: float = Field(default=0.47, ge=0.3, le=0.7)
+    look_aim: float = Field(default=0.45, ge=0.3, le=0.7)
     near_dead_band: float = Field(default=0.12, gt=0.0, le=0.2)
     near_correction: float = Field(default=0.35, gt=0.0, le=1.0)
     look_frames: int = Field(default=7, ge=1, le=60)
@@ -99,9 +100,9 @@ class RepositionConfig(BaseModel):
     max_detours: int = Field(default=2, ge=0, le=5)
     standoff_cm: float = Field(default=30.0, gt=0.0, le=80.0)
     clearance_cm: float = Field(default=18.0, ge=0.0, le=60.0)
-    turn_centre_cm: float = Field(default=10.0, ge=0.0, le=30.0)
+    turn_centre_cm: float = Field(default=3.5, ge=0.0, le=30.0)
     drive_command: float = Field(default=1.0, gt=0.0, le=1.0)
-    drive_speed_cps: float = Field(default=6.0, gt=0.0, le=100.0)
+    drive_speed_cps: float = Field(default=8.4, gt=0.0, le=100.0)
     max_drive_cm: float = Field(default=60.0, gt=0.0, le=150.0)
     probe_turn_deg: float = Field(default=20.0, ge=5.0, le=45.0)
     min_turn_share: float = Field(default=0.4, gt=0.0, lt=1.0)
