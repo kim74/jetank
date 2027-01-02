@@ -272,6 +272,19 @@ def test_a_toy_the_tracker_only_remembers_on_the_floor_was_lifted() -> None:
     assert rig.sequence.status.toy_left_on_floor is False
 
 
+@pytest.mark.parametrize(
+    ("jaws_stop_at", "expected"), [(646, GraspOutcome.MISSED), (798, GraspOutcome.HELD)]
+)
+def test_a_toy_reaching_into_the_spot_is_a_miss_only_if_the_jaws_are_empty(
+    jaws_stop_at: int, expected: GraspOutcome
+) -> None:
+    """2027-01-02: a missed cow, its box reaching the spot from the right, counted as lifted."""
+    rig = Rig(jaws_stop_at=jaws_stop_at)
+    box = BoundingBox(x1=0.50, y1=0.75, x2=0.90, y2=1.0)
+    rig.camera.tracks = (toy_at_the_spot().model_copy(update={"box": box}),)
+    assert rig.run() is expected
+
+
 def test_a_shadow_at_the_spot_taken_for_a_toy_does_not_make_a_lift_a_miss() -> None:
     """2026-12-26: the held giraffe's shadow lay at the check spot, a weak "toy"."""
     rig = Rig(jaws_stop_at=646)

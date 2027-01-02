@@ -221,7 +221,11 @@ class GraspSequence:
             self._last_frame_s = frame_s
             # The tracker remembers a toy for a while: only one seen in this frame counts, or
             # a lifted toy would still "lie" where it was seen before the lift.
-            self._votes.append(toy_at_spot(snapshot.seen, self._label, self._config))
+            jaws = self._status.lifted_jaws
+            empty = jaws is not None and not jaws.holding
+            self._votes.append(
+                toy_at_spot(snapshot.seen, self._label, self._config, jaws_empty=empty)
+            )
             for track in snapshot.seen:
                 logger.info(
                     "grasp: check frame %d: %s %.2f at x %.2f, top %.2f",

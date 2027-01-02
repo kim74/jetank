@@ -66,6 +66,25 @@ def test_a_missed_toy_is_found_although_its_box_is_not_centred_on_its_body(
     assert toy_at_spot([missed], "toy_animal", GraspConfig())
 
 
+def wide(x1: float, x2: float, top: float) -> Track:
+    return toy().model_copy(update={"box": BoundingBox(x1=x1, y1=top, x2=x2, y2=1.0)})
+
+
+def test_with_empty_jaws_any_part_of_a_toy_at_the_spot_is_a_toy_left_there() -> None:
+    """2027-01-02: a cow lying across; only its front half was boxed, its middle at x 0.70."""
+    cow = wide(0.50, 0.90, top=0.75)
+    assert toy_at_spot([cow], "toy_animal", GraspConfig(), jaws_empty=True)
+    assert not toy_at_spot([cow], "toy_animal", GraspConfig())  # firm grip: another toy
+
+
+def test_with_empty_jaws_toys_well_beside_the_spot_or_lifted_do_not_count() -> None:
+    config = GraspConfig()
+    assert not toy_at_spot([wide(0.70, 0.95, top=0.75)], "toy_animal", config, jaws_empty=True)
+    assert not toy_at_spot([wide(0.05, 0.30, top=0.75)], "toy_animal", config, jaws_empty=True)
+    # a giraffe held by its legs, 2026-12-27
+    assert not toy_at_spot([wide(0.23, 0.67, top=0.28)], "toy_animal", config, jaws_empty=True)
+
+
 def test_other_labels_and_no_tracks_are_not_at_the_spot() -> None:
     assert not toy_at_spot([toy(label="floor")], "toy_animal", CONFIG)
     assert not toy_at_spot([], "toy_animal", CONFIG)

@@ -43,7 +43,8 @@ class GraspConfig(BaseModel):
             with ``approach.target_x`` (2026-12-27).
         check_tolerance: A toy within this of ``check_x`` is still at the spot; wide, so that a
             toy pushed a little counts as missed. The middle of the giraffe's box was up to
-            0.10 beside its body, the point the robot aims at.
+            0.10 beside its body, the point the robot aims at. With empty jaws any part of the
+            toy's box within it counts.
         check_rise: ...unless its top edge is higher than this above ``check_top``: lifted. In
             photos of 2026-12-26 it was at 0.61-0.68 on the floor and at 0.43-0.56 in the jaws.
         check_confidence: A toy at the spot counts only from this detection confidence. The

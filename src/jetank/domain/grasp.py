@@ -101,17 +101,30 @@ class JawReading(BaseModel):
     holding: bool
 
 
-def toy_at_spot(tracks: Iterable[Track], label: str, config: GraspConfig) -> bool:
+def toy_at_spot(
+    tracks: Iterable[Track], label: str, config: GraspConfig, *, jaws_empty: bool = False
+) -> bool:
     """Whether a toy with ``label`` is at the spot where the grasped toy lay.
 
     A toy closer than the spot (lower in the image) is on the floor too; a held one is higher.
     Unconfirmed tracks count too: after a miss the toy may have been pushed and re-found.
     Weak detections (below ``check_confidence``) do not: they may be a held toy's shadow.
+
+    Args:
+        tracks: What the camera sees in the carry pose.
+        label: Detection label of the toys.
+        config: The check spot and its tolerances.
+        jaws_empty: The jaws closed as far as empty ones. Then it is enough that any part of the
+            toy's box is at the spot: of a large toy lying across, only one half may be boxed
+            (2027-01-02). With something firm in the jaws its middle must be there, or it is
+            another toy.
     """
     for track in tracks:
         if track.label != label or track.confidence < config.check_confidence:
             continue
         x = track.box.center[0]
+        if jaws_empty:
+            x = min(max(config.check_x, track.box.x1), track.box.x2)  # the box's nearest part
         if (
             abs(x - config.check_x) <= config.check_tolerance
             and track.box.y1 >= config.check_top - config.check_rise
