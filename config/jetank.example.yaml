@@ -107,6 +107,7 @@ detector:                 # the toy + floor model: scripts/train_detector.sh, th
   confidence_threshold: 0.4
   nms_iou_threshold: 0.45
   mask_threshold: 0.5
+  cut_floor: false        # true only for a model trained on boxes: cuts floor out of its masks by tint
   responses: {}           # garden guard only
 # Garden guard with the COCO model instead:
 #   engine_path: models/yolo11n_640_fp16.engine   (scripts/export_detector.sh yolo11n 640)

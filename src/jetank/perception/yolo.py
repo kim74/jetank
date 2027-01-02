@@ -52,6 +52,7 @@ class YoloSettings(BaseModel):
             weaker is dropped.
         mask_threshold: A mask cell above this (0..1) counts as part of the instance.
         floor_label: The class that marks the floor, or ``None`` if the model has none.
+        cut_floor: Cut floor out of each mask by its tint, if the frame is at hand.
         outlines: Trace the outline of each detection's mask as well.
         max_detections: At most this many boxes are kept, best first.
     """
@@ -63,6 +64,7 @@ class YoloSettings(BaseModel):
     nms_iou_threshold: float = Field(default=0.45, gt=0.0, lt=1.0)
     mask_threshold: float = Field(default=0.5, gt=0.0, lt=1.0)
     floor_label: str | None = None
+    cut_floor: bool = True
     outlines: bool = False
     max_detections: int = Field(default=100, ge=1)
 
@@ -128,7 +130,9 @@ def decode(
         outline: tuple[ImagePoint, ...] = ()
         if protos is not None:
             masks = _masks(rows[[i], 4 + classes :], corners[[i]], protos, box, settings)
-            mask = masks[0] if image is None else without_floor(masks[0], image)
+            mask = masks[0]
+            if settings.cut_floor and image is not None:
+                mask = without_floor(mask, image)
             layers = peel(mask)
             aim, body = aim_of(layers), body_of(layers)
             if settings.outlines:

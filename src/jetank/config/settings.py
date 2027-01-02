@@ -253,6 +253,9 @@ class DetectorConfig(BaseModel):
             the object.
         floor_label: The class of a segmentation model that marks the drivable floor; it is
             turned into the floor mask instead of detections. ``None``: no floor class.
+        cut_floor: Cut floor out of each object's mask by its tint. Helps a model whose masks are
+            coarse or boxes; takes pieces out of the good outlines of one trained on outlines
+            (2027-01-02: aim off by up to 46 px with it, 12 px without).
         outlines: Also trace each object's outline, for drafting labels; not needed to drive.
         responses: What to do about each label; labels not listed are ignored.
     """
@@ -266,6 +269,7 @@ class DetectorConfig(BaseModel):
     nms_iou_threshold: float = Field(default=0.45, gt=0.0, lt=1.0)
     mask_threshold: float = Field(default=0.5, gt=0.0, lt=1.0)
     floor_label: str | None = None
+    cut_floor: bool = True
     outlines: bool = False
     responses: dict[str, Response] = Field(default_factory=_default_responses)
 

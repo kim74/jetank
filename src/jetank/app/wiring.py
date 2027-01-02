@@ -70,6 +70,7 @@ def yolo_settings(config: DetectorConfig) -> YoloSettings:
         nms_iou_threshold=config.nms_iou_threshold,
         mask_threshold=config.mask_threshold,
         floor_label=config.floor_label,
+        cut_floor=config.cut_floor,
         outlines=config.outlines,
     )
 

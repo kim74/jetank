@@ -162,3 +162,17 @@ def test_outlines_are_traced_only_when_asked_for() -> None:
     xs, ys = [p.x for p in traced.outline], [p.y for p in traced.outline]
     assert (min(xs), max(xs)) == pytest.approx((160 / 640, 240 / 640), abs=0.01)
     assert (min(ys), max(ys)) == pytest.approx((240 / 480, 320 / 480), abs=0.02)
+
+
+def test_the_floor_is_cut_out_of_a_mask_unless_switched_off() -> None:
+    # The lower half of the box is toy for the model, but only its left part has another tint.
+    frame = np.full((480, 640, 3), (190, 170, 200), np.uint8)
+    frame[240:320, 160:200] = (60, 80, 130)
+    tensors = outputs(Candidate(200, 320, 80, 160, TOY, coefficients=(1.0,)))
+    uncut = SETTINGS.model_copy(update={"cut_floor": False})
+    (cut,) = decode(tensors, BOX, SETTINGS, 0.0, frame).detections
+    (whole,) = decode(tensors, BOX, uncut, 0.0, frame).detections
+    assert cut.body is not None
+    assert whole.body is not None
+    assert cut.body.center.x == pytest.approx(180 / 640, abs=0.01)
+    assert whole.body.center.x == pytest.approx(200 / 640, abs=0.01)
