@@ -90,6 +90,16 @@ def test_a_toy_with_the_floors_tint_keeps_its_mask(colour: tuple[int, int, int])
     assert np.array_equal(without_floor(mask, image), mask)
 
 
+def test_a_patch_on_a_body_with_the_floors_tint_does_not_stand_for_the_toy() -> None:
+    # 2027-01-02: a cow lying across with its white belly to the camera; only the patch around
+    # the udder was left of it, which pointed at the robot.
+    image = scene()
+    paint(image, slice(60, 90), slice(40, 100), (200, 180, 210))  # belly: as the floor
+    paint(image, slice(61, 89), slice(70, 81), BROWN)  # udder: 17 % of the body
+    mask = box_mask(slice(60, 90), slice(40, 100))
+    assert (without_floor(mask, image) == mask).all()
+
+
 def test_a_grey_image_keeps_the_mask() -> None:
     image = np.repeat(scene()[:, :, :1], 3, axis=2)
     paint(image, slice(60, 80), slice(50, 80), (40, 40, 40))

@@ -119,6 +119,24 @@ def test_readings_that_contradict_each_other_do_not_agree() -> None:
     assert combine([reading(0.0), reading(90.0)]).agreement < 0.01
 
 
+def test_a_rectangle_tells_no_axis() -> None:
+    """2027-01-02: a cow lying diagonally came as a wide box and was judged to lie across."""
+    rectangle = lie_of(body_at(0, 20, 90).model_copy(update={"rectangle": True}), VIEW)
+    assert rectangle is not None
+    assert rectangle.agreement == 0.0
+    assert rectangle.ahead_cm == pytest.approx(20, abs=3)  # still tells the place
+    assert combine([rectangle] * 5).agreement == 0.0
+
+
+def test_a_few_rectangles_among_outlines_do_not_change_the_axis() -> None:
+    lie = combine(
+        [reading(30.0)] * 9 + [reading(90.0, off_deg=90.0).model_copy(update={"agreement": 0.0})]
+    )
+    assert lie.axis_deg == pytest.approx(30.0)
+    assert lie.off_deg == 20.0
+    assert lie.agreement == pytest.approx(0.9)
+
+
 def test_nothing_cannot_be_combined() -> None:
     with pytest.raises(ValueError, match="no readings"):
         combine([])

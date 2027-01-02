@@ -31,6 +31,8 @@ CORE_DEPTH: Final = 0.7
 BODY_DEPTH: Final = 0.4
 #: Fewest cells a direction can be told from.
 MIN_BODY_CELLS: Final = 12
+#: A mask that fills this much of its bounding box is a box, not an outline (an ellipse: 0.79).
+RECTANGLE_FILL: Final = 0.95
 
 
 def peel(mask: NDArray[np.bool_]) -> list[NDArray[np.bool_]]:
@@ -92,11 +94,14 @@ def body_of(layers: Sequence[NDArray[np.bool_]]) -> BodyShape | None:
     if len(rows) < MIN_BODY_CELLS:
         return None
     x, y = (cols + 0.5) / width, (rows + 0.5) / height
+    rim_rows, rim_cols = np.nonzero(layers[0])
+    box_cells = (np.ptp(rim_rows) + 1) * (np.ptp(rim_cols) + 1)
     return BodyShape(
         center=ImagePoint(x=float(x.mean()), y=float(y.mean())),
         var_x=float(x.var()),
         var_y=float(y.var()),
         cov_xy=float(((x - x.mean()) * (y - y.mean())).mean()),
+        rectangle=bool(len(rim_rows) >= RECTANGLE_FILL * box_cells),
     )
 
 

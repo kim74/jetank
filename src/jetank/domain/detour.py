@@ -35,10 +35,10 @@ class LieVerdict(str, Enum):
 
 def judge_lie(lie: ToyLie, config: RepositionConfig) -> LieVerdict:
     """What to do about a toy that lies like ``lie``."""
-    if lie.elongation < config.min_elongation:
-        return LieVerdict.ROUND
     if lie.agreement < config.min_agreement:
         return LieVerdict.UNCLEAR
+    if lie.elongation < config.min_elongation:
+        return LieVerdict.ROUND
     return LieVerdict.ACROSS if lie.off_deg > config.max_off_deg else LieVerdict.END_ON
 
 

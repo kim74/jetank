@@ -186,7 +186,7 @@ approach:                 # M3 `jetank approach`: face the toy, then drive up to
 
 reposition:               # before grasping: look how the toy lies; across = drive round to its end
                           # DRIVES ROUND THE TOY PARTLY WITHOUT SEEING IT, no obstacle check: needs
-                          # ~70 cm of free floor all round the toy. Simulated only, off by default
+                          # ~70 cm of free floor all round the toy. Off by default
   enabled: false
   view:                   # camera geometry in the search pose: fitted for camera_tilt 684 ONLY
     height_cm: 9.2        # fitted to toy distances, a tape on the floor and the tile joints (2027-01-02)

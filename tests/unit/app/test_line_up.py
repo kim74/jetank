@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from jetank.app.line_up import LineUpOutcome, line_up
@@ -7,7 +9,11 @@ from jetank.app.standing_rig import TurningRig
 from jetank.config.settings import JetankSettings
 from jetank.control.drive import DriveController
 from jetank.drivers.fake import FakeClock, FakeMotorDriver
-from tests.unit.control.lying_toy_helpers import LyingToyWorld
+from tests.unit.control import lying_toy_helpers
+from tests.unit.control.lying_toy_helpers import LyingToyWorld, body_at
+
+if TYPE_CHECKING:
+    from jetank.domain.detection import BodyShape
 
 
 def run(
@@ -64,6 +70,19 @@ def test_without_detours_a_toy_across_is_left_alone() -> None:
     outcome, world, _ = run(axis_deg=90.0, max_detours=0)
     assert outcome is LineUpOutcome.STILL_ACROSS
     assert world.driven_cm < 45
+
+
+def test_a_toy_seen_only_as_a_rectangle_is_grasped_without_a_detour(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boxed(*args: float | tuple[float, float]) -> BodyShape:
+        return body_at(*args).model_copy(update={"rectangle": True})  # type: ignore[arg-type]
+
+    monkeypatch.setattr(lying_toy_helpers, "body_at", boxed)
+    outcome, _, lines = run(axis_deg=90.0)
+    assert outcome is LineUpOutcome.READY
+    assert not any("driving round" in line for line in lines)
+    assert any("unclear" in line for line in lines)
 
 
 def test_without_room_the_toy_is_left_alone() -> None:

@@ -84,6 +84,8 @@ class BodyShape(BaseModel):
     Attributes:
         center: Its middle.
         var_x / var_y / cov_xy: Spread of its cells, in normalised frame coordinates.
+        rectangle: The model gave a filled box instead of an outline: the place and size are
+            right, but the shape does not tell which way the body points.
     """
 
     model_config = _VALUE_OBJECT
@@ -92,6 +94,7 @@ class BodyShape(BaseModel):
     var_x: float = Field(ge=0.0)
     var_y: float = Field(ge=0.0)
     cov_xy: float
+    rectangle: bool = False
 
 
 class Detection(BaseModel):

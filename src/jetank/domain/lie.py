@@ -44,7 +44,8 @@ class ToyLie(BaseModel):
         axis_deg: Heading of the body's long axis, in (-90, 90]; which end is the head is unknown.
         off_deg: Angle between that axis and the line of sight: 0 = end-on, 90 = across.
         elongation: Length of the body's core divided by its width.
-        agreement: How well several readings agree on the axis, 0..1; 1 for a single one.
+        agreement: How well several readings agree on the axis, 0..1; 1 for a single one, 0 if
+            nothing tells the axis (a rectangle instead of an outline).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -91,11 +92,14 @@ def lie_of(body: BodyShape, view: FloorViewConfig) -> ToyLie | None:
         axis_deg=half_turn(axis),
         off_deg=min(90.0, off),
         elongation=max(1.0, math.sqrt(length2 / width2)),
+        agreement=0.0 if body.rectangle else 1.0,
     )
 
 
 def combine(lies: Sequence[ToyLie]) -> ToyLie:
     """One lie from several readings of a toy the robot stood still in front of.
+
+    Readings that tell no axis only count against the agreement.
 
     Raises:
         ValueError: ``lies`` is empty.
@@ -103,14 +107,15 @@ def combine(lies: Sequence[ToyLie]) -> ToyLie:
     if not lies:
         raise ValueError("no readings to combine")
     # Axes repeat every 180 deg, so their mean is taken on the doubled angles.
-    cos = statistics.fmean(math.cos(math.radians(2 * lie.axis_deg)) for lie in lies)
-    sin = statistics.fmean(math.sin(math.radians(2 * lie.axis_deg)) for lie in lies)
+    cos = statistics.fmean(r.agreement * math.cos(math.radians(2 * r.axis_deg)) for r in lies)
+    sin = statistics.fmean(r.agreement * math.sin(math.radians(2 * r.axis_deg)) for r in lies)
+    telling = [lie for lie in lies if lie.agreement > 0.0] or lies
     return ToyLie(
         right_cm=statistics.median(lie.right_cm for lie in lies),
         ahead_cm=statistics.median(lie.ahead_cm for lie in lies),
         axis_deg=half_turn(math.degrees(math.atan2(sin, cos)) / 2),
-        off_deg=statistics.median(lie.off_deg for lie in lies),
-        elongation=statistics.median(lie.elongation for lie in lies),
+        off_deg=statistics.median(lie.off_deg for lie in telling),
+        elongation=statistics.median(lie.elongation for lie in telling),
         agreement=min(1.0, math.hypot(cos, sin)),
     )
 

@@ -69,3 +69,15 @@ def test_nothing_or_a_speck_has_no_body_shape() -> None:
     assert body_of(peel(mask)) is None
     mask[5:7, 5:7] = True
     assert body_of(peel(mask)) is None
+
+
+def test_a_filled_box_is_marked_as_a_rectangle_and_an_ellipse_is_not() -> None:
+    box = np.zeros((120, 160), np.bool_)
+    box[50:80, 40:100] = True
+    rows, cols = np.mgrid[:120, :160]
+    ellipse = ((rows - 60) / 15) ** 2 + ((cols - 80) / 30) ** 2 < 1
+    from_box, from_ellipse = body_of(peel(box)), body_of(peel(ellipse))
+    assert from_box is not None
+    assert from_ellipse is not None
+    assert from_box.rectangle
+    assert not from_ellipse.rectangle

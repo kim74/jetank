@@ -34,8 +34,9 @@ FIT_SHARE: Final = 0.85
 MIN_CONTRAST: Final = 0.08
 #: The toy must differ more than this share of the floor's own cells do.
 FLOOR_QUANTILE: Final = 0.8
-#: Less of the mask than this left: the split is not to be trusted.
-MIN_SHARE: Final = 0.15
+#: Less of the mask than this left: the split is not to be trusted. A white cow's belly on pale
+#: tiles was cut away as floor, 0.16-0.19 was left (2027-01-02); 0.25 loses good splits.
+MIN_SHARE: Final = 0.2
 #: Gaps up to twice this many cells are filled: the pale lines of a giraffe's coat.
 FILL_CELLS: Final = 2
 #: Added to colour values (0..255) so that dark cells do not give wild ratios.
