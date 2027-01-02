@@ -17,7 +17,11 @@ if TYPE_CHECKING:
 
 
 def run(
-    axis_deg: float, dps: float = 25.0, cps: float = 8.4, **reposition: float
+    axis_deg: float,
+    dps: float = 25.0,
+    cps: float = 8.4,
+    legs_cm: float = 0.0,
+    **reposition: float,
 ) -> tuple[LineUpOutcome, LyingToyWorld, list[str]]:
     settings = JetankSettings.model_validate(
         {
@@ -27,7 +31,9 @@ def run(
         }
     )
     clock, motors = FakeClock(100.0), FakeMotorDriver()
-    world = LyingToyWorld(clock, motors, axis_deg=axis_deg, dps_at_full=dps, cm_s_at_full=cps)
+    world = LyingToyWorld(
+        clock, motors, axis_deg=axis_deg, dps_at_full=dps, cm_s_at_full=cps, legs_cm=legs_cm
+    )
     rig = TurningRig(perception=world, drive=DriveController(motors, clock, settings.drive))
     lines: list[str] = []
     outcome = line_up(rig, settings, "toy_animal", clock, clock.advance, lines.append)
@@ -52,6 +58,17 @@ def test_a_toy_lying_across_is_driven_round_to_its_end(
     assert outcome is LineUpOutcome.READY, lines
     assert world.off_end_on_deg() < 55
     assert world.closest_cm > 15
+
+
+@pytest.mark.parametrize("axis_deg", [90.0, 60.0, -70.0])
+@pytest.mark.parametrize("dps", [19.0, 25.0, 35.0])
+def test_spread_legs_do_not_hide_that_the_robot_is_at_the_end(axis_deg: float, dps: float) -> None:
+    """2027-01-02: a cow was 15-30 degrees from end-on, but its legs made it look 52."""
+    outcome, world, lines = run(axis_deg, dps, legs_cm=10.0)
+    assert outcome is LineUpOutcome.READY, lines
+    assert world.off_end_on_deg() < 50
+    assert world.closest_cm > 15
+    assert any("this look alone" in line for line in lines)
 
 
 def test_a_robot_that_loses_the_toy_from_the_start_fails() -> None:

@@ -47,11 +47,28 @@ def project(
     return 0.5 + right * share, 0.5 + below * share * view.aspect
 
 
+def spread_legs(body: NDArray[np.float64], spread_cm: float) -> NDArray[np.float64]:
+    """``body`` plus hind legs: a thin slab across one end, ``spread_cm`` wide.
+
+    With 10 cm on a 10 x 4 cm body, 20, 42 and 60 degrees from end-on look like 50, 62 and 76:
+    about what a cow on its back did on 2027-01-02 (52, 52 and 79).
+    """
+    length, height = np.ptp(body[:, 0]), np.ptp(body[:, 2])
+    slab = ellipsoid(2.0, 2.0)[::5]  # fewer points: legs cover less of the image than the body
+    legs = slab * [1.0, spread_cm / 2.0, 1.0] + [-0.35 * length, 0, height / 2]
+    return np.concatenate([body, legs])
+
+
 def toy_points(
-    right_cm: float, ahead_cm: float, axis_deg: float, size_cm: tuple[float, float] = (10.0, 5.0)
+    right_cm: float,
+    ahead_cm: float,
+    axis_deg: float,
+    size_cm: tuple[float, float] = (10.0, 5.0),
+    legs_cm: float = 0.0,
 ) -> NDArray[np.float64]:
     """A toy at this place relative to the robot, its axis at this heading (left positive)."""
-    along, across, up = ellipsoid(*size_cm).T
+    points = ellipsoid(*size_cm)
+    along, across, up = (spread_legs(points, legs_cm) if legs_cm else points).T
     angle = math.radians(axis_deg)
     return np.stack(
         [
@@ -64,9 +81,13 @@ def toy_points(
 
 
 def body_at(
-    right_cm: float, ahead_cm: float, axis_deg: float, size_cm: tuple[float, float] = (10.0, 5.0)
+    right_cm: float,
+    ahead_cm: float,
+    axis_deg: float,
+    size_cm: tuple[float, float] = (10.0, 5.0),
+    legs_cm: float = 0.0,
 ) -> BodyShape:
-    x, y = project(toy_points(right_cm, ahead_cm, axis_deg, size_cm))
+    x, y = project(toy_points(right_cm, ahead_cm, axis_deg, size_cm, legs_cm))
     return BodyShape(
         center=ImagePoint(x=float(x.mean()), y=float(y.mean())),
         var_x=float(x.var()),
@@ -85,6 +106,7 @@ class LyingToyWorld:
         axis_deg: Heading of the toy's axis as seen at the start; 90 = across.
         dps_at_full / cm_s_at_full: Turn rate and speed at full track power.
         size_cm: The body's length and width.
+        legs_cm: How wide its hind legs are spread; 0 = no legs.
     """
 
     def __init__(
@@ -96,12 +118,14 @@ class LyingToyWorld:
         dps_at_full: float = 25.0,
         cm_s_at_full: float = 8.4,
         size_cm: tuple[float, float] = (10.0, 4.0),
+        legs_cm: float = 0.0,
     ) -> None:
         self.clock = clock
         self.motors = motors
         self.dps_at_full = dps_at_full
         self.cm_s_at_full = cm_s_at_full
         self.size_cm = size_cm
+        self.legs_cm = legs_cm
         self.axis_deg = axis_deg
         self.toy = (0.0, distance_cm + TURN_CENTRE_CM)
         self.x = self.y = self.heading_deg = 0.0
@@ -154,10 +178,10 @@ class LyingToyWorld:
         if not self.visible or ahead < VIEW.ahead_of_front_cm + 1.0:
             return ()
         axis = self.axis_deg - self.heading_deg
-        x, y = project(toy_points(right, ahead, axis, self.size_cm))
+        x, y = project(toy_points(right, ahead, axis, self.size_cm, self.legs_cm))
         if x.min() < 0.0 or x.max() > 1.0 or y.min() < 0.0 or y.max() > 1.0:
             return ()
-        body = body_at(right, ahead, axis, self.size_cm)
+        body = body_at(right, ahead, axis, self.size_cm, self.legs_cm)
         return (
             Track(
                 track_id=1,

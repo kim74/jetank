@@ -15,6 +15,7 @@ Headings are in degrees, 0 = straight ahead of the robot, positive = to the left
 
 from __future__ import annotations
 
+import logging
 import math
 import statistics
 from typing import TYPE_CHECKING, Final
@@ -27,6 +28,11 @@ if TYPE_CHECKING:
     from jetank.config.reposition import FloorViewConfig
     from jetank.domain.detection import BodyShape
 
+logger = logging.getLogger(__name__)
+
+#: Mean length of the looks' doubled directions below which they contradict each other: two
+#: looks may differ by up to 70 degrees.
+_MIN_LOOK_AGREEMENT: Final = math.cos(math.radians(70.0))
 #: Step for the numerical derivative of the lens, in image widths.
 _STEP: Final = 1e-4
 #: Rays flatter than this (radians below the horizon) do not meet the floor usefully.
@@ -42,6 +48,7 @@ class ToyLie(BaseModel):
         right_cm: Right of the robot's middle line.
         ahead_cm: In front of the robot's front edge.
         axis_deg: Heading of the body's long axis, in (-90, 90]; which end is the head is unknown.
+        sight_deg: Heading of the line of sight to the toy.
         off_deg: Angle between that axis and the line of sight: 0 = end-on, 90 = across.
         elongation: Length of the body's core divided by its width.
         agreement: How well several readings agree on the axis, 0..1; 1 for a single one, 0 if
@@ -53,6 +60,7 @@ class ToyLie(BaseModel):
     right_cm: float
     ahead_cm: float
     axis_deg: float = Field(gt=-90.0, le=90.0)
+    sight_deg: float = Field(default=0.0, ge=-90.0, le=90.0)
     off_deg: float = Field(ge=0.0, le=90.0)
     elongation: float = Field(ge=1.0)
     agreement: float = Field(default=1.0, ge=0.0, le=1.0)
@@ -90,6 +98,7 @@ def lie_of(body: BodyShape, view: FloorViewConfig) -> ToyLie | None:
         right_cm=right * scale,
         ahead_cm=ahead * scale + view.ahead_of_front_cm,
         axis_deg=half_turn(axis),
+        sight_deg=sight,
         off_deg=min(90.0, off),
         elongation=max(1.0, math.sqrt(length2 / width2)),
         agreement=0.0 if body.rectangle else 1.0,
@@ -114,10 +123,58 @@ def combine(lies: Sequence[ToyLie]) -> ToyLie:
         right_cm=statistics.median(lie.right_cm for lie in lies),
         ahead_cm=statistics.median(lie.ahead_cm for lie in lies),
         axis_deg=half_turn(math.degrees(math.atan2(sin, cos)) / 2),
+        sight_deg=statistics.median(lie.sight_deg for lie in lies),
         off_deg=statistics.median(lie.off_deg for lie in telling),
         elongation=statistics.median(lie.elongation for lie in telling),
         agreement=min(1.0, math.hypot(cos, sin)),
     )
+
+
+class Look(BaseModel):
+    """How a toy lay in one look, and which way the robot faced then.
+
+    Attributes:
+        heading_deg: The robot's heading, left positive, from any fixed direction.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    lie: ToyLie
+    heading_deg: float
+
+
+def merge_looks(looks: Sequence[Look]) -> ToyLie:
+    """The last look, with the axis that all the looks from different places agree on best.
+
+    Legs that stick out make an outline wider, so every look takes the toy to lie more across
+    than it does (2027-01-02: a cow by 10-40 degrees). Seen from about a quarter turn further
+    round, the same error points the other way, so it mostly cancels out in the mean.
+
+    Looks that tell no axis are left out. If the rest contradict each other (one of them is
+    wrong, or the toy has moved), only the last look counts.
+
+    Raises:
+        ValueError: ``looks`` is empty.
+    """
+    if not looks:
+        raise ValueError("no looks to merge")
+    last = looks[-1]
+    telling = [look for look in looks if look.lie.agreement > 0.0]
+    if len(telling) < 2 or last.lie.agreement == 0.0:
+        return last.lie
+    doubled = [math.radians(2 * (look.lie.axis_deg + look.heading_deg)) for look in telling]
+    cos, sin = statistics.fmean(map(math.cos, doubled)), statistics.fmean(map(math.sin, doubled))
+    if math.hypot(cos, sin) < _MIN_LOOK_AGREEMENT:
+        return last.lie
+    axis = math.degrees(math.atan2(sin, cos)) / 2 - last.heading_deg
+    off = abs(half_turn(last.lie.sight_deg - axis))
+    logger.info(
+        "lie: %.0f deg from end-on in the last look, %.0f in %d looks together",
+        last.lie.off_deg,
+        off,
+        len(telling),
+    )
+    return last.lie.model_copy(update={"axis_deg": half_turn(axis), "off_deg": off})
 
 
 def half_turn(axis_deg: float) -> float:

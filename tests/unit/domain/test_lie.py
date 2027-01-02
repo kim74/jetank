@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from jetank.config.reposition import FloorViewConfig
 from jetank.domain.detection import BodyShape, ImagePoint
-from jetank.domain.lie import ToyLie, combine, half_turn, lie_of
+from jetank.domain.lie import Look, ToyLie, combine, half_turn, lie_of, merge_looks
 from tests.unit.control.lying_toy_helpers import body_at
 
 VIEW = FloorViewConfig()
@@ -140,6 +140,57 @@ def test_a_few_rectangles_among_outlines_do_not_change_the_axis() -> None:
 def test_nothing_cannot_be_combined() -> None:
     with pytest.raises(ValueError, match="no readings"):
         combine([])
+
+
+def look(axis_deg: float, heading_deg: float, agreement: float = 1.0) -> Look:
+    """A toy straight ahead, seen with its axis at ``axis_deg`` by a robot with this heading."""
+    off = abs(half_turn(axis_deg))
+    lie = reading(axis_deg, off).model_copy(update={"agreement": agreement})
+    return Look(lie=lie, heading_deg=heading_deg)
+
+
+def test_looks_from_two_sides_cancel_the_error_of_the_legs() -> None:
+    """The cow of 2027-01-02: 84 and -55 degrees, the robot turned 91 in between.
+
+    Judged by eye from its head and rump it lay at about 47 in the room, 35 from end-on.
+    """
+    lie = merge_looks([look(84, -9), look(-55, 82)])
+    assert lie.axis_deg == pytest.approx(-31, abs=1)
+    assert lie.off_deg == pytest.approx(31, abs=1)
+
+
+def test_a_third_look_counts_as_much_as_the_others() -> None:
+    lie = merge_looks([look(84, -9), look(-55, 82), look(60, 32)])
+    assert lie.off_deg == pytest.approx(36, abs=2)  # alone: 60
+
+
+def test_the_angle_is_measured_from_the_line_of_sight_of_the_last_look() -> None:
+    beside = look(20, 0).lie.model_copy(update={"sight_deg": 15.0, "off_deg": 5.0})
+    lie = merge_looks([look(-50, 90), Look(lie=beside, heading_deg=0.0)])
+    assert lie.axis_deg == pytest.approx(30)
+    assert lie.off_deg == pytest.approx(15)
+
+
+def test_one_look_is_kept_as_it_is() -> None:
+    only = look(70, 33)
+    assert merge_looks([only]) == only.lie
+
+
+def test_looks_that_contradict_each_other_leave_the_last_one() -> None:
+    last = look(0, 0)
+    assert merge_looks([look(80, 0), last]) == last.lie
+
+
+def test_looks_without_a_direction_are_left_out() -> None:
+    last = look(30, 0)
+    assert merge_looks([look(-50, 0, agreement=0.0), last]) == last.lie
+    unclear = look(30, 0, agreement=0.0)
+    assert merge_looks([look(-50, 90), unclear]) == unclear.lie
+
+
+def test_no_looks_cannot_be_merged() -> None:
+    with pytest.raises(ValueError, match="no looks"):
+        merge_looks([])
 
 
 @given(st.floats(-1000, 1000))

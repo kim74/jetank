@@ -69,12 +69,18 @@ class DetourOutcome(str, Enum):
 
 
 class DetourStatus(BaseModel):
-    """Progress of a detour; ``outcome`` is ``None`` until ``phase`` is done."""
+    """Progress of a detour; ``outcome`` is ``None`` until ``phase`` is done.
+
+    Attributes:
+        deg_per_turned: Degrees the robot turns on this floor per unit of
+            :attr:`DriveController.turned`; ``None`` until the probe turn has shown it.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     phase: DetourPhase
     outcome: DetourOutcome | None = None
+    deg_per_turned: float | None = None
 
 
 class DriveDetour:
@@ -117,6 +123,8 @@ class DriveDetour:
             min(config.probe_turn_deg, abs(detour.turn_out_deg)), detour.turn_out_deg
         )
         self._bearing_deg: float | None = None
+        self._turned_before = 0.0
+        self._deg_per_turned: float | None = None
         self._turn_factor = 1.0  # real turn rate / configured one
         self._status = DetourStatus(phase=DetourPhase.PROBING)
 
@@ -199,6 +207,7 @@ class DriveDetour:
         bearing_deg = -math.degrees(math.atan2(lie.right_cm, ahead_cm))
         if self._bearing_deg is None:
             self._bearing_deg = bearing_deg
+            self._turned_before = self._drive.turned
             self._turn(self._probe_deg, now)
             return self._status
         turned_deg = self._bearing_deg - bearing_deg
@@ -207,6 +216,7 @@ class DriveDetour:
         if factor < self._config.min_turn_share:
             return self._finish(DetourOutcome.NOT_TURNED)
         self._turn_factor = factor
+        self._deg_per_turned = turned_deg / (self._drive.turned - self._turned_before)
         rest_deg = self._detour.turn_out_deg - turned_deg
         if rest_deg * self._detour.turn_out_deg > 0.0:
             self._turn(rest_deg, now)
@@ -220,12 +230,14 @@ class DriveDetour:
         return choose_target(snapshot.seen, self._label, None)
 
     def _enter(self, phase: DetourPhase) -> DetourStatus:
-        self._status = DetourStatus(phase=phase)
+        self._status = DetourStatus(phase=phase, deg_per_turned=self._deg_per_turned)
         return self._status
 
     def _finish(self, outcome: DetourOutcome) -> DetourStatus:
         self._drive.stop()
         self._command = None
         logger.info("detour: %s", outcome.value)
-        self._status = DetourStatus(phase=DetourPhase.DONE, outcome=outcome)
+        self._status = DetourStatus(
+            phase=DetourPhase.DONE, outcome=outcome, deg_per_turned=self._deg_per_turned
+        )
         return self._status

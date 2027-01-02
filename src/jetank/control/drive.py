@@ -43,7 +43,21 @@ class DriveController:
         self._lock = threading.Lock()
         self._last_command_s = clock.monotonic()
         self._moving = False
+        self._turning = 0.0  # applied (right - left) / 2
+        self._turned = 0.0
+        self._turned_s = self._last_command_s
         self._motors.stop()
+
+    @property
+    def turned(self) -> float:
+        """How much the robot was told to turn so far, left positive: power times seconds.
+
+        There are no encoders: what this is in degrees depends on the floor and has to be
+        measured (see :class:`~jetank.control.detour.DriveDetour`).
+        """
+        with self._lock:
+            self._count_turn(0.0 if not self._moving else self._turning)
+            return self._turned
 
     @property
     def is_moving(self) -> bool:
@@ -76,6 +90,7 @@ class DriveController:
                 raise
             self._last_command_s = self._clock.monotonic()
             self._moving = not limited.is_stopped
+            self._count_turn((limited.right - limited.left) / 2)
         return limited
 
     def stop(self) -> None:
@@ -83,6 +98,7 @@ class DriveController:
         with self._lock:
             self._motors.stop()
             self._moving = False
+            self._count_turn(0.0)
 
     def tick(self) -> bool:
         """Run the watchdog check.
@@ -103,10 +119,19 @@ class DriveController:
             )
             self._motors.stop()
             self._moving = False
+            self._count_turn(0.0)
             return True
+
+    def _count_turn(self, turning: float) -> None:
+        """Add what was applied until now; ``turning`` applies from now on."""
+        now = self._clock.monotonic()
+        self._turned += self._turning * (now - self._turned_s)
+        self._turned_s = now
+        self._turning = turning
 
     def _emergency_stop(self) -> None:
         self._moving = False
+        self._count_turn(0.0)
         try:
             self._motors.stop()
         except Exception:

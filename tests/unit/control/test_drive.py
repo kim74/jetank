@@ -151,3 +151,29 @@ def test_only_a_spin_may_exceed_max_speed(linear: float, angular: float) -> None
     sent = drive.command(DriveCommand(linear=linear, angular=angular))
     peak = max(abs(sent.left), abs(sent.right))
     assert peak <= (0.8 if sent.is_spin else 0.5) + 1e-9
+
+
+def test_turned_adds_up_what_was_applied(motors: FakeMotorDriver, clock: FakeClock) -> None:
+    config = DriveConfig(max_speed=0.5, max_turn_speed=0.8, watchdog_timeout_s=1.0)
+    drive = DriveController(motors, clock, config)
+    drive.command(DriveCommand(linear=0.0, angular=1.0))
+    clock.advance(0.5)
+    assert drive.turned == pytest.approx(0.4)  # also while still turning
+    drive.command(DriveCommand(linear=0.0, angular=-1.0))
+    clock.advance(0.25)
+    drive.stop()
+    clock.advance(10.0)
+    assert drive.turned == pytest.approx(0.2)
+    drive.command(DriveCommand(linear=1.0, angular=0.0))
+    clock.advance(0.5)
+    assert drive.turned == pytest.approx(0.2)  # straight on is no turn
+
+
+def test_turned_stops_with_the_watchdog(motors: FakeMotorDriver, clock: FakeClock) -> None:
+    config = DriveConfig(max_speed=1.0, max_turn_speed=1.0, watchdog_timeout_s=0.5)
+    drive = DriveController(motors, clock, config)
+    drive.command(DriveCommand(linear=0.0, angular=1.0))
+    clock.advance(0.6)
+    assert drive.tick()
+    clock.advance(5.0)
+    assert drive.turned == pytest.approx(0.6)
