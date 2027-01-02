@@ -28,6 +28,7 @@ from jetank.config.base import Backend
 from jetank.config.dataset import DatasetConfig
 from jetank.config.facing import FacingConfig
 from jetank.config.grasp import GraspConfig
+from jetank.config.look_around import LookAroundConfig
 from jetank.config.perception import PerceptionConfig
 from jetank.config.recording import RunsConfig, ScenesConfig, TeachConfig
 from jetank.config.reposition import RepositionConfig
@@ -344,6 +345,7 @@ class JetankSettings(BaseSettings):
     facing: FacingConfig = FacingConfig()
     approach: ApproachConfig = ApproachConfig()
     grasp: GraspConfig = GraspConfig()
+    look_around: LookAroundConfig = LookAroundConfig()
     reposition: RepositionConfig = RepositionConfig()
     events: EventsConfig = EventsConfig()
     teach: TeachConfig = TeachConfig()

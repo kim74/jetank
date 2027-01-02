@@ -126,6 +126,7 @@ class LyingToyWorld:
         head_cm: How high its head at the far end reaches; 0 = no head.
         partly_outlined: Once the toy reaches below 0.75 of the frame, its outline ends at 0.85,
             as the detector of 2027-01-02 did with a cow close up.
+        sees_within_deg: The toy is not recognised farther than this from straight ahead.
         delay_s: How old a frame is when it is delivered: the robot drives on for that long.
         cut_off: A toy partly below the frame is seen as far as it is in the frame, instead of
             not at all.
@@ -144,6 +145,7 @@ class LyingToyWorld:
         legs_cm: float = 0.0,
         arc_share: float = 1.0,
         head_cm: float = 0.0,
+        sees_within_deg: float = 180.0,
         delay_s: float = 0.0,
         cut_off: bool = False,
         partly_outlined: bool = False,
@@ -156,6 +158,7 @@ class LyingToyWorld:
         self.legs_cm = legs_cm
         self.arc_share = arc_share
         self.head_cm = head_cm
+        self.sees_within_deg = sees_within_deg
         self.delay_s = delay_s
         self.cut_off = cut_off
         self._pending: list[tuple[float, tuple[Track, ...]]] = []
@@ -222,6 +225,10 @@ class LyingToyWorld:
     def _capture(self) -> tuple[Track, ...]:
         ahead = self.toy_seen_from_robot()[1]
         if not self.visible or ahead < VIEW.ahead_of_front_cm + 1.0:
+            return ()
+        if abs(math.degrees(math.atan2(self.toy_seen_from_robot()[0], ahead))) > (
+            self.sees_within_deg
+        ):
             return ()
         x, y = self._project()
         whole = True

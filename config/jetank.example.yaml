@@ -193,6 +193,12 @@ approach:                 # M3 `jetank approach`: face the toy, then drive up to
   stall_move: 0.005       # stall_move (far away: ~0.0005 per cm at 1 m; 0 = off), in
   stall_windows: 2        # this many windows in a row: stuck, stop (jitter: false stalls)
 
+look_around:              # no toy in view: turn on the spot in steps and look again
+  max_deg: 40             # to each side; 0 = only ahead, 180 = all the way round (not on a cable!)
+  step_deg: 20
+  look_s: 1.0             # per look
+  settle_s: 0.3
+
 reposition:               # before grasping: look how the toy lies; across = drive round to its end
                           # DRIVES ROUND THE TOY PARTLY WITHOUT SEEING IT, no obstacle check: needs
                           # ~70 cm of free floor all round the toy. Off by default

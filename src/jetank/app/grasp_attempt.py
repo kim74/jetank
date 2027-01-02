@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from jetank.app.approach_command import face_and_approach
 from jetank.app.behaviour_runner import run_until_done
+from jetank.app.find_toy import find_toy
 from jetank.app.line_up import LineUpOutcome, line_up, near_toy
 from jetank.app.standing_rig import POSE_SETTLE_S
 from jetank.control.back_off import BackOff, BackOffOutcome
@@ -95,6 +96,7 @@ def grasp_once(
 ) -> GraspAttempt | None:
     """Face, approach and grasp the nearest toy; save the attempt in the animal's folder.
 
+    If no toy is in view, the robot looks around for one (``look_around``).
     With ``reposition.enabled`` the robot first drives round to the end of a toy lying across.
 
     Returns:
@@ -105,6 +107,9 @@ def grasp_once(
         StorageError: The attempt could not be saved.
     """
     sleep(rig.arm.move_pose(poses.search) + POSE_SETTLE_S)  # after a failure it may be anywhere
+    if not find_toy(rig.turning, settings, label, clock, sleep, show):
+        show("not grasping: no toy found")
+        return None
     hidden_end = HiddenEnd(settings.reposition.view)
     if settings.reposition.enabled:
         lined_up = line_up(rig.turning, settings, label, clock, sleep, show, hidden_end)

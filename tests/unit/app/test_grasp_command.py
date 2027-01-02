@@ -17,6 +17,7 @@ from jetank.control.arm import ArmController
 from jetank.control.drive import DriveController
 from jetank.control.grasp import GraspPhase, GraspStatus
 from jetank.control.gripper import GripperController
+from jetank.domain.approach import ApproachOutcome
 from jetank.domain.grasp import GraspAttempt, GraspOutcome, GraspSubject, JawReading
 from jetank.domain.perception import PerceptionFault, PerceptionSnapshot
 from jetank.domain.run_log import RunResult
@@ -194,8 +195,18 @@ def test_grasp_once_does_not_grasp_without_reaching_the_toy(tmp_path: Path) -> N
     rig = simulated_rig(lifts=True, jaws_stop_at=798, bearing_deg=170.0)  # behind the robot
     attempt, lines = run_once(rig, tmp_path)
     assert attempt is None
-    assert lines[-1] == "not grasping: approach ended -"
+    assert lines[-1] == "not grasping: no toy found"
     assert GraspMemoryDirectory(tmp_path / "memory").animals() == []
+
+
+def test_grasp_once_does_not_grasp_if_the_toy_is_lost_on_the_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lost = ApproachOutcome.LOST
+    monkeypatch.setattr(grasp_attempt, "face_and_approach", lambda *args, **kwargs: lost)
+    attempt, lines = run_once(simulated_rig(lifts=True, jaws_stop_at=798), tmp_path)
+    assert attempt is None
+    assert lines[-1] == "not grasping: approach ended lost"
 
 
 @pytest.mark.parametrize(
@@ -302,6 +313,7 @@ def fake_config(tmp_path: Path, extra: str = POSES_YAML) -> Path:
     config.write_text(
         "detector: {class_names: [toy_animal, floor], floor_label: floor, responses: {}}\n"
         f"runs: {{directory: {tmp_path / 'runs'}}}\n"
+        "look_around: {max_deg: 0, look_s: 0.05}\n"  # these tests run in real time
         f"grasp: {{memory_directory: {tmp_path / 'memory'}}}\n" + extra,
         encoding="utf-8",
     )
