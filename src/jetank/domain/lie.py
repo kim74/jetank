@@ -68,7 +68,7 @@ class ToyLie(BaseModel):
 
 def lie_of(body: BodyShape, view: FloorViewConfig) -> ToyLie | None:
     """How the toy lies whose body looks like ``body``; ``None`` if it is not on the floor."""
-    ray = _ray(body.center.x, body.center.y, view)
+    ray = view_ray(body.center.x, body.center.y, view)
     right, down, ahead = ray
     level = math.hypot(right, ahead)
     depression = math.atan2(down, level)
@@ -193,11 +193,11 @@ def reach_per_drop(y: float, view: FloorViewConfig) -> float | None:
     Returns:
         The ratio, or ``None`` at or above the horizon.
     """
-    _, down, ahead = _ray(0.5, y, view)
+    _, down, ahead = view_ray(0.5, y, view)
     return ahead / down if down > math.sin(_MIN_DEPRESSION) else None
 
 
-def _ray(x: float, y: float, view: FloorViewConfig) -> _Vector:
+def view_ray(x: float, y: float, view: FloorViewConfig) -> _Vector:
     """Unit vector (right, down, ahead) seen at normalised image position ``(x, y)``."""
     u, v = x - 0.5, (y - 0.5) / view.aspect
     radius = math.hypot(u, v)
@@ -214,8 +214,8 @@ def _ray(x: float, y: float, view: FloorViewConfig) -> _Vector:
 
 def _derivative(body: BodyShape, view: FloorViewConfig, dx: float, dy: float) -> _Vector:
     x, y = body.center.x, body.center.y
-    after = _ray(x + dx * _STEP, y + dy * _STEP, view)
-    before = _ray(x - dx * _STEP, y - dy * _STEP, view)
+    after = view_ray(x + dx * _STEP, y + dy * _STEP, view)
+    before = view_ray(x - dx * _STEP, y - dy * _STEP, view)
     return (
         (after[0] - before[0]) / (2 * _STEP),
         (after[1] - before[1]) / (2 * _STEP),

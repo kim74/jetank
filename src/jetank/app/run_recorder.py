@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from jetank.config.recording import RunsConfig
+    from jetank.domain.drop_off import DeliveryOutcome
     from jetank.domain.grasp import GraspAttempt
     from jetank.domain.servo import ServoState
     from jetank.interfaces.clock import Clock
@@ -75,6 +76,7 @@ class RunRecorder(logging.Handler):
         self._photos = 0
         self._last_step = ""
         self._attempt: GraspAttempt | None = None
+        self._delivery: DeliveryOutcome | None = None
         self._thread = threading.Thread(target=self._work, name="run-recorder", daemon=True)
 
     @property
@@ -91,6 +93,10 @@ class RunRecorder(logging.Handler):
     def grasped(self, attempt: GraspAttempt | None) -> None:
         """The run's last grasp, or ``None`` if the robot did not get to grasping."""
         self._attempt = attempt
+
+    def delivered(self, outcome: DeliveryOutcome | None) -> None:
+        """What became of the toy, or ``None`` if there was none to deliver."""
+        self._delivery = outcome
 
     def emit(self, record: logging.LogRecord) -> None:
         """Keep a log line; called by :mod:`logging` from any thread."""
@@ -129,6 +135,7 @@ class RunRecorder(logging.Handler):
                 "detail": detail,
                 "grasp": None if attempt is None else attempt.outcome,
                 "attempt_id": None if attempt is None else attempt.record_id,
+                "delivery": self._delivery,
                 "photos": self._photos,
             }
         )
@@ -144,7 +151,7 @@ class RunRecorder(logging.Handler):
             return RunResult.STOPPED, str(exc) or "Ctrl-C"
         if exc is not None:
             return RunResult.FAILED, f"{type(exc).__name__}: {exc}"
-        if self._attempt is None:
+        if self._attempt is None and self._delivery is None:
             return RunResult.NOT_REACHED, self._last_step
         return RunResult.FINISHED, self._last_step
 

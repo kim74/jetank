@@ -18,10 +18,11 @@ from jetank.control.drive import DriveController
 from jetank.control.grasp import GraspPhase, GraspStatus
 from jetank.control.gripper import GripperController
 from jetank.domain.approach import ApproachOutcome
+from jetank.domain.drop_off import DeliveryOutcome
 from jetank.domain.grasp import GraspAttempt, GraspOutcome, GraspSubject, JawReading
 from jetank.domain.perception import PerceptionFault, PerceptionSnapshot
-from jetank.domain.run_log import RunResult
-from jetank.drivers.fake import FakeClock, FakeMotorDriver, FakeServo
+from jetank.domain.run_log import RunResult, summary_line
+from jetank.drivers.fake import FakeClock, FakeFrameAnalyzer, FakeMotorDriver, FakeServo
 from jetank.drivers.grasp_memory_directory import GraspMemoryDirectory
 from jetank.drivers.run_directory import RunDirectory
 from jetank.errors import JetankError
@@ -445,3 +446,55 @@ def test_grasp_poses_come_from_the_config(tmp_path: Path) -> None:
 
     rising = settings.grasp.model_copy(update={"closed_pose": "carry"})
     assert grasp_poses(settings.model_copy(update={"grasp": rising})).closed == poses.carry
+
+
+@pytest.fixture
+def no_marker_finder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The laptop has no OpenCV, which finds the marker."""
+    monkeypatch.setattr("jetank.app.grasp_rig.open_analyzer", lambda *_: FakeFrameAnalyzer())
+
+
+@pytest.mark.usefixtures("no_waiting", "no_marker_finder")
+@pytest.mark.parametrize(
+    ("lifted", "delivered", "code", "summary"),
+    [
+        (GraspOutcome.HELD, DeliveryOutcome.DELIVERED, 0, "held, delivered"),
+        (GraspOutcome.HELD, DeliveryOutcome.NOT_REACHED, 2, "held, not reached"),
+        (GraspOutcome.MISSED, None, 2, "missed"),
+    ],
+)
+def test_grasp_delivers_only_a_lifted_toy_and_records_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lifted: GraspOutcome,
+    delivered: DeliveryOutcome | None,
+    code: int,
+    summary: str,
+) -> None:
+    attempt = GraspAttempt(
+        record_id="20270102-131556-225343",
+        recorded_at=datetime(2027, 1, 2, tzinfo=timezone.utc),
+        outcome=lifted,
+    )
+    monkeypatch.setattr(grasp_command, "grasp_with_retries", lambda *args: attempt)
+    monkeypatch.setattr(grasp_command, "deliver", lambda *args: delivered)
+    assert main(["--config", str(fake_config(tmp_path)), "grasp", "--deliver"]) == code
+    (run,) = RunDirectory(tmp_path / "runs", min_free_mb=0).runs()
+    assert run.delivery is delivered
+    assert summary in summary_line(run)
+
+
+@pytest.mark.usefixtures("no_waiting", "no_marker_finder")
+def test_deliver_alone_is_recorded_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(grasp_command, "deliver", lambda *args, **kwargs: DeliveryOutcome.DELIVERED)
+    assert main(["--config", str(fake_config(tmp_path)), "deliver"]) == 0
+    (run,) = RunDirectory(tmp_path / "runs", min_free_mb=0).runs()
+    assert run.command == "deliver"
+    assert run.result is RunResult.FINISHED
+    assert "delivered" in summary_line(run)
+
+    def interrupted(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(grasp_command, "deliver", interrupted)
+    assert main(["--config", str(fake_config(tmp_path)), "deliver"]) == 2

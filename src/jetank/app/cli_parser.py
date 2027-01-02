@@ -243,6 +243,17 @@ def build_parser() -> argparse.ArgumentParser:
         "grasp.max_tries)",
     )
     grasp.add_argument("--repeat", action="store_true", help="after each run, Enter starts another")
+    grasp.add_argument(
+        "--deliver",
+        action="store_true",
+        help="carry a lifted toy to the drop-off marker and put it down there (M5)",
+    )
+    commands.add_parser(
+        "deliver",
+        help="try the way to the drop-off with empty jaws: find the marker, drive there, go "
+        "through putting a toy down, back away (M5); DRIVES THE ROBOT AND MOVES THE ARM: clear "
+        "the area",
+    )
     runs = commands.add_parser(
         "runs",
         help="the recorded grasp runs: 'list' them, 'show' one step by step, or 'note' what you "

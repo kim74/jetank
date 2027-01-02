@@ -13,6 +13,7 @@ from enum import Enum
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from jetank.domain.detection import BodyShape, BoundingBox, ImagePoint, Track
+from jetank.domain.drop_off import DeliveryOutcome
 from jetank.domain.grasp import GraspOutcome, GraspSubject
 from jetank.domain.records import RecordId
 from jetank.domain.servo import ServoState
@@ -46,6 +47,7 @@ class RunRecord(BaseModel):
         result: How it ended; ``None`` like ``duration_s``.
         grasp: How the last grasp ended; ``None`` if there was none.
         attempt_id: Record of the last grasp in the grasp memory.
+        delivery: What became of the toy; ``None`` if it was not to be delivered.
         detail: The last thing the robot said, or the error.
         photos: How many photos were saved.
         note: What a person saw, added afterwards.
@@ -62,6 +64,7 @@ class RunRecord(BaseModel):
     result: RunResult | None = None
     grasp: GraspOutcome | None = None
     attempt_id: RecordId | None = None
+    delivery: DeliveryOutcome | None = None
     detail: str = ""
     photos: int = Field(default=0, ge=0)
     note: str = Field(default="", max_length=1000)
@@ -129,6 +132,10 @@ def summary_line(run: RunRecord) -> str:
         ended = "never ended (power cut?)"
     elif run.grasp is not None:
         ended = run.grasp.value.replace("_", " ")
+        if run.delivery is not None:
+            ended += f", {run.delivery.value.replace('_', ' ')}"
+    elif run.delivery is not None:
+        ended = run.delivery.value.replace("_", " ")
     else:
         ended = run.result.value.replace("_", " ") + (f": {run.detail}" if run.detail else "")
     return f"{run.run_id}  {toy}  {took}  {ended}" + (f'  "{run.note}"' if run.note else "")

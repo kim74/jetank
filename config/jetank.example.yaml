@@ -200,6 +200,16 @@ look_around:              # no toy in view: turn on the spot in steps and look a
   look_s: 1.0             # per look
   settle_s: 0.3
 
+deliver:                  # M5 `jetank grasp --animal cow --deliver`: carry the toy to the drop-off, a flat mat with
+                          # the marker of resources/drop-off-marker.pdf standing upright behind it
+  marker_id: 0
+  marker_cm: 12           # MEASURE the black square after printing: the distance comes from it
+  stop_cm: 43             # front edge to marker; the toy is put down ~20 cm in front of it
+  time_limit_s: 60
+  max_tries: 3            # then the toy is put down where the robot is
+  back_s: 2.0
+  max_temperature_c: 55   # a hotter servo ends the carrying
+
 reposition:               # before grasping: look how the toy lies; across = drive round to its end
                           # DRIVES ROUND THE TOY PARTLY WITHOUT SEEING IT, no obstacle check: needs
                           # ~70 cm of free floor all round the toy. Off by default

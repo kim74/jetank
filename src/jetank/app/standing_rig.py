@@ -114,13 +114,17 @@ def open_frames(
 
 
 def open_analyzer(settings: JetankSettings, stack: contextlib.ExitStack) -> FrameAnalyzer:
-    """The camera model, released when ``stack`` closes.
+    """The camera model, released when ``stack`` closes; with ``deliver.enabled`` also the marker.
 
     Raises:
         HardwareError: The model cannot be loaded.
     """
     analyzer = build_frame_analyzer(settings.detector)
     stack.callback(analyzer.close)
+    if settings.deliver.enabled:
+        from jetank.perception.markers import ArucoFinder, MarkerAnalyzer
+
+        return MarkerAnalyzer(analyzer, ArucoFinder(settings.deliver.marker_id))
     return analyzer
 
 

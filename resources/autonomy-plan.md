@@ -353,8 +353,11 @@ the structure is the same.
 - [x] **Who writes what:** Claude writes the decoder, the TensorRT adapter and the tracker; the
       user reviews.
 
+- [x] **Drop-off:** a flat mat (~A3) with the ArUco marker of `resources/drop-off-marker.pdf`
+      standing upright behind it (2027-01-02). The robot carries with the arm in the search pose:
+      in the carry pose the gripper hides the middle of the view.
+
 **Still open:**
 
-- [ ] **Drop-off:** a flat tray or mat with a marker (recommended), or a box?
 - [ ] **Extra markers** for the pose estimate (M7): how many, and where.
 - [ ] **Allowed area:** which rooms the robot may enter.

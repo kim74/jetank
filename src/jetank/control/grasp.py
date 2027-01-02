@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from jetank.config.grasp import GraspConfig
     from jetank.control.arm import ArmController
     from jetank.control.gripper import GripperController
+    from jetank.domain.servo import GripperCalibration
     from jetank.interfaces.clock import Clock
     from jetank.interfaces.perception_feed import PerceptionFeed
 
@@ -99,6 +100,17 @@ class GraspStatus(BaseModel):
     lifted_jaws: JawReading | None = None
     toy_left_on_floor: bool | None = None
     detail: str = ""
+
+
+def put_down_pose(poses: GraspPoses, calibration: GripperCalibration, jaws: int | None) -> ArmPose:
+    """The grasp pose at the height that suits jaws at ``jaws``, still closed around the toy.
+
+    Without the lead: moving down, the arm does reach its target.
+    """
+    if poses.closed is None or jaws is None:
+        return poses.grasp
+    risen = pose_for_jaws(poses.grasp, poses.closed, calibration.jaw_gap(jaws))
+    return ArmPose(positions={**poses.grasp.positions, **risen.positions})
 
 
 class GraspSequence:
@@ -206,8 +218,7 @@ class GraspSequence:
         if phase is GraspPhase.CHECKING:
             return self._check(now)
         if phase is GraspPhase.EASING:
-            moving_s = self._arm.move_pose(self._put_down_pose())
-            return self._enter(GraspPhase.PUTTING_DOWN, now + moving_s + settle_s)
+            return self._put_down(now)
         if phase is GraspPhase.PUTTING_DOWN:
             self._gripper.open()
             return self._enter(GraspPhase.RELEASING, now + self._config.open_s)
@@ -278,8 +289,7 @@ class GraspSequence:
             self._gripper.open()
             return self._return_to_search(now, at_least_s=self._config.open_s)
         if self._config.put_back:
-            moving_s = self._arm.move_pose(self._put_down_pose())
-            return self._enter(GraspPhase.PUTTING_DOWN, now + moving_s + self._config.settle_s)
+            return self._put_down(now)
         return self._finish(self._verdict, "holding in the carry pose")
 
     def _return_to_search(self, now: float, at_least_s: float = 0.0) -> GraspStatus:
@@ -294,17 +304,12 @@ class GraspSequence:
         gap = self._gripper.calibration.jaw_gap(self._gripper.status().servo.position)
         self._arm.follow(pose_for_jaws(self._poses.grasp, closed, gap, self._config.closing_lead))
 
-    def _put_down_pose(self) -> ArmPose:
-        """The grasp pose at the height that suits the jaws, still closed around the toy.
-
-        Without the lead: moving down, the arm does reach its target.
-        """
+    def _put_down(self, now: float) -> GraspStatus:
         jaws = self._status.lifted_jaws
-        if self._poses.closed is None or jaws is None:
-            return self._poses.grasp
-        gap = self._gripper.calibration.jaw_gap(jaws.position)
-        risen = pose_for_jaws(self._poses.grasp, self._poses.closed, gap)
-        return ArmPose(positions={**self._poses.grasp.positions, **risen.positions})
+        position = None if jaws is None else jaws.position
+        pose = put_down_pose(self._poses, self._gripper.calibration, position)
+        moving_s = self._arm.move_pose(pose)
+        return self._enter(GraspPhase.PUTTING_DOWN, now + moving_s + self._config.settle_s)
 
     def _read_jaws(self) -> JawReading:
         position = self._gripper.status().servo.position

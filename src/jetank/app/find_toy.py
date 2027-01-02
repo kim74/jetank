@@ -48,7 +48,7 @@ def find_toy(
     return status.outcome is LookAroundOutcome.FOUND
 
 
-def describe(status: LookAroundStatus) -> str:
+def describe(status: LookAroundStatus, what: str = "toy") -> str:
     """One line about a new phase, e.g. ``no toy in view: turning to 20 deg right``."""
     side = "left" if status.heading_deg > 0 else "right"
     where = (
@@ -56,7 +56,7 @@ def describe(status: LookAroundStatus) -> str:
     )
     if status.phase is LookAroundPhase.DONE:
         outcome = "?" if status.outcome is None else status.outcome.value.replace("_", " ")
-        return f"toy {outcome} ({where})"
+        return f"{what} {outcome} ({where})"
     if status.phase is LookAroundPhase.TURNING:
-        return f"no toy in view: turning to {where}"
+        return f"no {what} in view: turning to {where}"
     return f"looking {where}"

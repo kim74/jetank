@@ -26,6 +26,7 @@ from jetank.config.approach import ApproachConfig
 from jetank.config.base import SECTION as _SECTION
 from jetank.config.base import Backend
 from jetank.config.dataset import DatasetConfig
+from jetank.config.deliver import DeliverConfig
 from jetank.config.facing import FacingConfig
 from jetank.config.grasp import GraspConfig
 from jetank.config.look_around import LookAroundConfig
@@ -346,6 +347,7 @@ class JetankSettings(BaseSettings):
     approach: ApproachConfig = ApproachConfig()
     grasp: GraspConfig = GraspConfig()
     look_around: LookAroundConfig = LookAroundConfig()
+    deliver: DeliverConfig = DeliverConfig()
     reposition: RepositionConfig = RepositionConfig()
     events: EventsConfig = EventsConfig()
     teach: TeachConfig = TeachConfig()
