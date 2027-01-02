@@ -19,7 +19,7 @@ from jetank.domain.dataset import (
     split_scenes,
     yolo_lines,
 )
-from jetank.domain.detection import BoundingBox, Detection
+from jetank.domain.detection import BoundingBox, Detection, ImagePoint
 from jetank.domain.records import record_id_for
 from jetank.domain.scenes import Lighting, SceneLabels, SceneRecord
 
@@ -203,3 +203,15 @@ def test_a_draft_boxes_toys_and_outlines_the_floor_in_pixels() -> None:
         DrawnShape(label="floor", kind="polygon", points=tuple(floor)),
     )
     assert check_drawing(draft, scene()) == []
+
+
+def test_a_toy_with_an_outline_is_drafted_as_a_polygon() -> None:
+    toy = Detection(
+        label="toy_animal",
+        confidence=0.9,
+        box=BoundingBox(x1=0.25, y1=0.5, x2=0.5, y2=0.75),
+        outline=(ImagePoint(x=0.25, y=0.5), ImagePoint(x=0.5, y=0.6), ImagePoint(x=0.3, y=0.75)),
+    )
+    draft = draft_drawing(ID, [toy], [], 640, 480)
+    assert draft.shapes[0].kind == "polygon"
+    assert draft.shapes[0].points[1] == pytest.approx((320, 288))

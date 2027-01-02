@@ -104,6 +104,7 @@ class Detection(BaseModel):
         aim: Middle of its thickest part (the body, not legs or neck); ``None`` if the model
             gives no outline.
         body: Shape of its body, for the way it lies; ``None`` like ``aim``.
+        outline: Corners of its outline; empty unless asked for (``detector.outlines``).
     """
 
     model_config = _VALUE_OBJECT
@@ -113,6 +114,7 @@ class Detection(BaseModel):
     box: BoundingBox
     aim: ImagePoint | None = None
     body: BodyShape | None = None
+    outline: tuple[ImagePoint, ...] = ()
 
 
 class Track(BaseModel):

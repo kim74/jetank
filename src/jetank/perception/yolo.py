@@ -27,9 +27,10 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from jetank.domain.detection import BoundingBox, Detection
+from jetank.domain.detection import BoundingBox, Detection, ImagePoint
 from jetank.domain.perception import FloorMask, FrameAnalysis, NetworkOutputs
 from jetank.perception.aim import aim_of, body_of, peel
+from jetank.perception.polygons import mask_polygons
 from jetank.perception.toy_mask import without_floor
 
 if TYPE_CHECKING:
@@ -51,6 +52,7 @@ class YoloSettings(BaseModel):
             weaker is dropped.
         mask_threshold: A mask cell above this (0..1) counts as part of the instance.
         floor_label: The class that marks the floor, or ``None`` if the model has none.
+        outlines: Trace the outline of each detection's mask as well.
         max_detections: At most this many boxes are kept, best first.
     """
 
@@ -61,6 +63,7 @@ class YoloSettings(BaseModel):
     nms_iou_threshold: float = Field(default=0.45, gt=0.0, lt=1.0)
     mask_threshold: float = Field(default=0.5, gt=0.0, lt=1.0)
     floor_label: str | None = None
+    outlines: bool = False
     max_detections: int = Field(default=100, ge=1)
 
     @model_validator(mode="after")
@@ -122,11 +125,14 @@ def decode(
         if class_ids[i] == floor_id:
             continue
         aim = body = None
+        outline: tuple[ImagePoint, ...] = ()
         if protos is not None:
             masks = _masks(rows[[i], 4 + classes :], corners[[i]], protos, box, settings)
             mask = masks[0] if image is None else without_floor(masks[0], image)
             layers = peel(mask)
             aim, body = aim_of(layers), body_of(layers)
+            if settings.outlines:
+                outline = _outline(masks[0])
         x, y = box.to_frame(corners[i, [0, 2]], corners[i, [1, 3]])
         detections.append(
             Detection(
@@ -136,6 +142,7 @@ def decode(
                 box=BoundingBox(x1=float(x[0]), y1=float(y[0]), x2=float(x[1]), y2=float(y[1])),
                 aim=aim,
                 body=body,
+                outline=outline,
             )
         )
     floor = None
@@ -144,6 +151,12 @@ def decode(
         masks = _masks(rows[floor_rows, 4 + classes :], corners[floor_rows], protos, box, settings)
         floor = FloorMask(cells=masks.any(axis=0))
     return FrameAnalysis(timestamp_s=timestamp_s, detections=tuple(detections), floor=floor)
+
+
+def _outline(mask: NDArray[np.bool_]) -> tuple[ImagePoint, ...]:
+    """The outline of the largest part of ``mask``; empty if there is none worth drawing."""
+    polygons = mask_polygons(mask, 1, 1, min_area_fraction=0.0, tolerance_cells=0.5)
+    return tuple(ImagePoint(x=x, y=y) for x, y in polygons[0]) if polygons else ()
 
 
 def _corners(xywh: NDArray[np.float32]) -> NDArray[np.float32]:

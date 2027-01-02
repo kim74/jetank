@@ -149,3 +149,16 @@ def test_odd_numbers_from_a_real_engine_do_not_break_the_domain_rules() -> None:
     )
     assert [d.confidence for d in result.detections] == [1.0, pytest.approx(0.9)]
     assert result.detections[1].box.width == 0.0
+
+
+def test_outlines_are_traced_only_when_asked_for() -> None:
+    pytest.importorskip("cv2")
+    # The mask is the input's bottom half: only the lower half of this box is toy.
+    tensors = outputs(Candidate(200, 320, 80, 160, TOY, coefficients=(1.0,)))
+    (plain,) = decode(tensors, BOX, SETTINGS, 0.0).detections
+    assert plain.outline == ()
+    asked = SETTINGS.model_copy(update={"outlines": True})
+    (traced,) = decode(tensors, BOX, asked, 0.0).detections
+    xs, ys = [p.x for p in traced.outline], [p.y for p in traced.outline]
+    assert (min(xs), max(xs)) == pytest.approx((160 / 640, 240 / 640), abs=0.01)
+    assert (min(ys), max(ys)) == pytest.approx((240 / 480, 320 / 480), abs=0.02)

@@ -187,7 +187,8 @@ def draft_drawing(
 ) -> DrawnImage:
     """A drawing proposed by the model, for the operator to correct in the labelling tool.
 
-    Toy animals become rectangles (the model reports boxes), the floor becomes polygons.
+    Toy animals become polygons where the model gave an outline, otherwise rectangles; the floor
+    becomes polygons. A model trained on rectangles learns to answer with rectangles.
     Detections of other classes are left out.
 
     Args:
@@ -198,6 +199,12 @@ def draft_drawing(
     """
     shapes = [
         DrawnShape(
+            label=DatasetClass.TOY_ANIMAL.value,
+            kind="polygon",
+            points=tuple((p.x * width_px, p.y * height_px) for p in d.outline),
+        )
+        if len(d.outline) >= 3
+        else DrawnShape(
             label=DatasetClass.TOY_ANIMAL.value,
             kind="rectangle",
             points=(

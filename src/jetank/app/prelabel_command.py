@@ -4,7 +4,7 @@
 Layer: app
 
 For every image in the labelling folder that has no drawing yet, the configured camera model
-outlines the floor and boxes the toy animals, and the result is saved as a draft the labelling
+outlines the floor and the toy animals, and the result is saved as a draft the labelling
 tool opens like any drawing. Correcting a draft is quicker than drawing from scratch. Drafts
 nobody has reviewed are left out of ``jetank dataset build`` (see
 :mod:`jetank.drivers.labelling_directory`), so the model never trains on its own mistakes.
@@ -101,11 +101,13 @@ def cmd_prelabel(settings: JetankSettings, to: Path | None, confidence: float) -
         raise JetankError(
             f"no labelling folder at {labelling.directory}; run `jetank scenes export` first"
         )
-    config = settings.detector.model_copy(update={"confidence_threshold": confidence})
+    config = settings.detector.model_copy(
+        update={"confidence_threshold": confidence, "outlines": True}
+    )
     with contextlib.closing(build_frame_analyzer(config)) as analyzer:
         report = prelabel(analyzer, labelling)
     print(
-        f"drafted {report.drafted} scenes ({report.toys} toy boxes, {report.floor_outlines} "
+        f"drafted {report.drafted} scenes ({report.toys} toys, {report.floor_outlines} "
         f"floor outlines); {report.already_drawn} already had drawings and were left alone"
     )
     print(
