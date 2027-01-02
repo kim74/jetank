@@ -45,13 +45,12 @@ from jetank.domain.approach import (
     x_offset,
 )
 from jetank.domain.facing import choose_target
-from jetank.domain.hidden_end import HiddenEnd
 
 if TYPE_CHECKING:
     from jetank.config.approach import ApproachConfig
-    from jetank.config.reposition import FloorViewConfig
     from jetank.control.drive import DriveController
     from jetank.domain.detection import Track
+    from jetank.domain.hidden_end import HiddenEnd
     from jetank.domain.models import DriveCommand
     from jetank.interfaces.clock import Clock
     from jetank.interfaces.perception_feed import PerceptionFeed
@@ -116,8 +115,8 @@ class ApproachToy:
         clock: Same time base as the perception snapshots.
         config: Grasp zone, speeds and limits.
         label: Detection label of the toys, e.g. ``toy_animal``.
-        view: The camera over the floor, to tell where a toy's middle is that runs out of the
-            picture. Without it, only the part in view counts.
+        hidden_end: Tells where a toy's middle is that is not wholly in view. It may already
+            know the toy from driving up to it before. Without it, only the part in view counts.
     """
 
     def __init__(
@@ -127,14 +126,14 @@ class ApproachToy:
         clock: Clock,
         config: ApproachConfig,
         label: str,
-        view: FloorViewConfig | None = None,
+        hidden_end: HiddenEnd | None = None,
     ) -> None:
         self._drive = drive
         self._perception = perception
         self._clock = clock
         self._config = config
         self._label = label
-        self._hidden_end = None if view is None else HiddenEnd(view)
+        self._hidden_end = hidden_end
         now = clock.monotonic()
         self._started_s = now
         self._last_seen_s = now

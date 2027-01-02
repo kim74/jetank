@@ -39,6 +39,9 @@ class ApproachConfig(BaseModel):
             (~0.02 per cm near the grasp position: +-0.025 is ~+-1.2 cm). The robot stops
             as soon as the top edge reaches ``stop_top - top_tolerance``; it coasts and the
             camera lags a little.
+        coast: How far the toy still moves in the image after the decision to stop, because the
+            frame is old by then and the robot rolls on. It stops that much earlier, forwards
+            and backwards; short of the zone it drives on again.
         reach_aim: How far down the image the toy's thickest part (its body) must be for the
             jaws to reach it. It was at 0.86-0.93 in 12 of 13 lifts; with the giraffe lying across,
             stopped at ``stop_top``, at 0.76, and the jaws closed in front of it (2026-12-26).
@@ -86,6 +89,7 @@ class ApproachConfig(BaseModel):
     x_tolerance: float = Field(default=0.04, gt=0.0, le=0.3)
     stop_top: float = Field(default=0.67, ge=0.2, le=0.95)
     top_tolerance: float = Field(default=0.025, gt=0.0, le=0.2)
+    coast: float = Field(default=0.0, ge=0.0, le=0.2)
     reach_aim: float = Field(default=0.88, ge=0.5, le=1.0)
     reach_extra: float = Field(default=0.1, ge=0.0, le=0.2)
     cruise_speed: float = Field(default=1.0, gt=0.0, le=1.0)

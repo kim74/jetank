@@ -163,6 +163,7 @@ approach:                 # M3 `jetank approach`: face the toy, then drive up to
                           # 0.705 were too close, 2026-12-06); the distance cue (the bottom edge
                           # leaves the image from ~15 cm). Fits 0.35 + 4.8/cm
   top_tolerance: 0.025    # in the grasp zone within stop_top +- this (~1.2 cm); stops at the near side
+  coast: 0.12             # the toy still moves this far after the stop decision (old frame, rolling on)
   reach_aim: 0.88         # lying across, the body is still too far: drive on until it is this far
                           # down the image (0.86-0.93 when lifted, 0.76 when missed, 2026-12-26)...
   reach_extra: 0.1        # ...but the top edge at most this far past stop_top (~4 cm; 0 = off)

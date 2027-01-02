@@ -124,6 +124,9 @@ class LyingToyWorld:
         size_cm: The body's length and width.
         legs_cm: How wide its hind legs are spread; 0 = no legs.
         head_cm: How high its head at the far end reaches; 0 = no head.
+        partly_outlined: Once the toy reaches below 0.75 of the frame, its outline ends at 0.85,
+            as the detector of 2027-01-02 did with a cow close up.
+        delay_s: How old a frame is when it is delivered: the robot drives on for that long.
         cut_off: A toy partly below the frame is seen as far as it is in the frame, instead of
             not at all.
         arc_share: How well it turns while driving, compared with turning on the spot.
@@ -141,7 +144,9 @@ class LyingToyWorld:
         legs_cm: float = 0.0,
         arc_share: float = 1.0,
         head_cm: float = 0.0,
+        delay_s: float = 0.0,
         cut_off: bool = False,
+        partly_outlined: bool = False,
     ) -> None:
         self.clock = clock
         self.motors = motors
@@ -151,14 +156,17 @@ class LyingToyWorld:
         self.legs_cm = legs_cm
         self.arc_share = arc_share
         self.head_cm = head_cm
+        self.delay_s = delay_s
         self.cut_off = cut_off
+        self._pending: list[tuple[float, tuple[Track, ...]]] = []
+        self.partly_outlined = partly_outlined
         self.axis_deg = axis_deg
         self.toy = (0.0, distance_cm + TURN_CENTRE_CM)
         self.x = self.y = self.heading_deg = 0.0
         self.closest_cm = self.toy[1]
         self.driven_cm = 0.0
         self.visible = True
-        self._updated_s = self._frame_s = clock.monotonic()
+        self._updated_s = self._frame_s = self._captured_s = clock.monotonic()
         self._tracks = self._capture()
 
     def snapshot(self) -> PerceptionSnapshot:
@@ -205,9 +213,11 @@ class LyingToyWorld:
         self.closest_cm = min(
             self.closest_cm, math.hypot(self.toy[0] - self.x, self.toy[1] - self.y)
         )
-        if now - self._frame_s >= 1 / 15:
-            self._frame_s = now
-            self._tracks = self._capture()
+        if now - self._captured_s >= 1 / 15:
+            self._captured_s = now
+            self._pending.append((now, self._capture()))
+        while self._pending and now - self._pending[0][0] >= self.delay_s - 1e-9:
+            self._frame_s, self._tracks = self._pending.pop(0)
 
     def _capture(self) -> tuple[Track, ...]:
         ahead = self.toy_seen_from_robot()[1]
@@ -215,6 +225,10 @@ class LyingToyWorld:
             return ()
         x, y = self._project()
         whole = True
+        if self.partly_outlined and y.max() > 0.75:
+            x, y = x[y <= 0.85], y[y <= 0.85]
+            if len(y) == 0:
+                return ()
         if self.cut_off and y.max() > 1.0:
             x, y, whole = x[y <= 1.0], y[y <= 1.0], False
             if len(y) == 0:
@@ -230,7 +244,7 @@ class LyingToyWorld:
                 confidence=0.8,
                 hits=3,
                 first_seen_s=0.0,
-                last_seen_s=self._frame_s,
+                last_seen_s=self._captured_s,
                 confirmed=True,
                 aim=body.center,
                 body=body,

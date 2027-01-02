@@ -28,6 +28,7 @@ from jetank.control.approach import ApproachPhase, ApproachStatus, ApproachToy
 from jetank.control.facing import FaceTarget
 from jetank.domain.approach import ApproachOutcome
 from jetank.domain.facing import FacingOutcome
+from jetank.domain.hidden_end import HiddenEnd
 from jetank.drivers.system_clock import SystemClock
 
 if TYPE_CHECKING:
@@ -76,8 +77,12 @@ def face_and_approach(
     clock: Clock,
     sleep: Callable[[float], None],
     show: Callable[[str], None] = print,
+    hidden_end: HiddenEnd | None = None,
 ) -> ApproachOutcome | None:
     """Turn toward the nearest toy, then drive up to it.
+
+    Args:
+        hidden_end: What is known of the toy from driving up to it before; default: nothing.
 
     Returns:
         How the approach ended, or ``None`` if facing did not centre a toy (it is not
@@ -90,7 +95,12 @@ def face_and_approach(
         show(f"not approaching: facing ended {faced.value}")
         return None
     approach = ApproachToy(
-        rig.drive, rig.perception, clock, settings.approach, label, settings.reposition.view
+        rig.drive,
+        rig.perception,
+        clock,
+        settings.approach,
+        label,
+        hidden_end or HiddenEnd(settings.reposition.view),
     )
     status = run_until_done(approach, rig.drive, sleep, period_s, lambda s: show(describe(s)))
     return status.outcome

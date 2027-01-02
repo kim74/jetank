@@ -73,8 +73,8 @@ def remaining(track: Track, config: ApproachConfig) -> float:
 
 
 def close_enough(track: Track, config: ApproachConfig) -> bool:
-    """True once the top edge has reached the near side of the grasp zone: time to stop."""
-    return remaining(track, config) <= config.top_tolerance
+    """True when it is time to stop: the robot coasts on into the grasp zone from here."""
+    return remaining(track, config) <= max(config.top_tolerance, config.coast)
 
 
 def drive_toward(track: Track, config: ApproachConfig) -> DriveCommand:
@@ -100,8 +100,11 @@ def back_off_command(config: ApproachConfig) -> DriveCommand:
 
 
 def backed_off_enough(track: Track, config: ApproachConfig, room: float = 0.0) -> bool:
-    """True once the top edge is ``room`` short of :func:`grasp_top` or farther: stop reversing."""
-    return remaining(track, config) >= room
+    """True when it is time to stop reversing: ``room`` short of :func:`grasp_top`, less the coast.
+
+    The robot coasts backwards too.
+    """
+    return remaining(track, config) >= room - config.coast
 
 
 def judge_stop(track: Track, config: ApproachConfig) -> ApproachOutcome | None:

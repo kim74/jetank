@@ -24,12 +24,13 @@ def run(
     cps: float = 8.4,
     legs_cm: float = 0.0,
     arc_share: float = 1.0,
+    delay_s: float = 0.0,
     **reposition: float,
 ) -> tuple[LineUpOutcome, LyingToyWorld, list[str]]:
     settings = JetankSettings.model_validate(
         {
             "drive": {"max_speed": 1.0, "max_turn_speed": 1.0},
-            "approach": {"target_x": 0.5, "top_tolerance": 0.035},
+            "approach": {"target_x": 0.5, "top_tolerance": 0.05, "coast": 0.12},
             "reposition": {"enabled": True, **reposition},
         }
     )
@@ -42,6 +43,7 @@ def run(
         cm_s_at_full=cps,
         legs_cm=legs_cm,
         arc_share=arc_share,
+        delay_s=delay_s,
     )
     rig = TurningRig(perception=world, drive=DriveController(motors, clock, settings.drive))
     lines: list[str] = []
@@ -97,6 +99,17 @@ def test_the_heading_at_the_second_look_is_right_even_if_steering_hardly_turns(
     assert len(seen) == 2, lines
     turned = seen[1].heading_deg - seen[0].heading_deg
     assert turned == pytest.approx(world.heading_deg, abs=10)
+
+
+@pytest.mark.parametrize("axis_deg", [90.0, -70.0, 20.0])
+@pytest.mark.parametrize("delay_s", [0.15, 0.3])
+def test_old_frames_and_rolling_on_do_not_keep_it_from_lining_up(
+    axis_deg: float, delay_s: float
+) -> None:
+    outcome, world, lines = run(axis_deg, legs_cm=10.0, delay_s=delay_s)
+    assert outcome is LineUpOutcome.READY, lines
+    assert world.off_end_on_deg() < 50
+    assert world.closest_cm > 15
 
 
 def test_a_robot_that_loses_the_toy_from_the_start_fails() -> None:

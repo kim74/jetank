@@ -18,6 +18,7 @@ from jetank.control.detour import DetourOutcome, DriveDetour
 from jetank.control.look_at_lie import LookAtLie
 from jetank.domain.approach import ApproachOutcome
 from jetank.domain.detour import LieVerdict, judge_lie, plan_detour
+from jetank.domain.hidden_end import HiddenEnd
 from jetank.domain.lie import Look, bearing_of, merge_looks
 
 if TYPE_CHECKING:
@@ -51,12 +52,17 @@ def line_up(
     clock: Clock,
     sleep: Callable[[float], None],
     show: Callable[[str], None] = print,
+    hidden_end: HiddenEnd | None = None,
 ) -> LineUpOutcome:
     """Drive near the nearest toy, look how it lies, and go round to its end if needed.
 
     A toy whose direction cannot be told is ready too: grasping it from here is as good as from
     anywhere else.
+
+    Args:
+        hidden_end: Learns the toy on the way, from where the robot ends up; for the next approach.
     """
+    hidden_end = hidden_end or HiddenEnd(settings.reposition.view)
     config = settings.reposition
     period_s = settings.teleop.tick_period_s
     near = near_toy(looking_distance(settings))
@@ -64,7 +70,7 @@ def line_up(
     heading_deg = 0.0  # from the first look
     toy_bearing_deg: float | None = None
     for detours in range(config.max_detours + 1):
-        reached = face_and_approach(rig, near, label, clock, sleep, show)
+        reached = face_and_approach(rig, near, label, clock, sleep, show, hidden_end)
         if reached not in _NEAR_ENOUGH:
             return LineUpOutcome.FAILED
         look = LookAtLie(rig.drive, rig.perception, clock, config, label)
@@ -96,6 +102,7 @@ def line_up(
             f"driving round: turn {detour.turn_out_deg:+.0f} deg, {detour.drive_cm:.0f} cm, "
             f"turn back {detour.turn_back_deg:+.0f} deg"
         )
+        hidden_end.forget()
         behaviour = DriveDetour(
             rig.drive, rig.perception, clock, config, settings.facing, detour, label
         )

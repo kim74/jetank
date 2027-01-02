@@ -20,6 +20,7 @@ from jetank.control.grasp import GraspPhase, GraspPoses, GraspSequence, GraspSta
 from jetank.domain.approach import ApproachOutcome
 from jetank.domain.facing import choose_target
 from jetank.domain.grasp import GraspAttempt, GraspSubject, worth_retrying
+from jetank.domain.hidden_end import HiddenEnd
 from jetank.domain.records import record_id_for
 
 if TYPE_CHECKING:
@@ -104,13 +105,14 @@ def grasp_once(
         StorageError: The attempt could not be saved.
     """
     sleep(rig.arm.move_pose(poses.search) + POSE_SETTLE_S)  # after a failure it may be anywhere
+    hidden_end = HiddenEnd(settings.reposition.view)
     if settings.reposition.enabled:
-        lined_up = line_up(rig.turning, settings, label, clock, sleep, show)
+        lined_up = line_up(rig.turning, settings, label, clock, sleep, show, hidden_end)
         if lined_up is not LineUpOutcome.READY:
             show(f"not grasping: lining up ended {lined_up.value}")
             return None
         settings = near_toy(settings)
-    approached = face_and_approach(rig.turning, settings, label, clock, sleep, show)
+    approached = face_and_approach(rig.turning, settings, label, clock, sleep, show, hidden_end)
     if approached not in GRASPABLE:
         show(f"not grasping: approach ended {'-' if approached is None else approached.value}")
         return None
