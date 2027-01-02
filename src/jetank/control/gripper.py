@@ -46,6 +46,7 @@ class GripperController:
         calibration: Servo ID and open/closed limits.
         move_time_s: Time for a full open-to-closed stroke.
         max_torque: Torque cap as a fraction (0, 1] of the servo's maximum.
+        hold_torque: Cap once something is held (:meth:`ease`); default: ``max_torque``.
     """
 
     def __init__(
@@ -54,12 +55,15 @@ class GripperController:
         calibration: GripperCalibration,
         move_time_s: float,
         max_torque: float = 1.0,
+        hold_torque: float | None = None,
     ) -> None:
         if move_time_s <= 0:
             raise ValueError("move time must be positive")
         if not 0.0 < max_torque <= 1.0:
             raise ValueError(f"max torque must be within (0, 1], got {max_torque}")
         self._max_torque = max_torque
+        self._hold_torque = max_torque if hold_torque is None else hold_torque
+        self._eased = False
         self._bus = bus
         self._calibration = calibration
         self._move_time_s = move_time_s
@@ -128,10 +132,24 @@ class GripperController:
         present = self._bus.read_state(self.servo_id).position
         if not self._engaged:
             self._engage(present)
+        elif self._eased:
+            self._bus.set_torque_limit(self.servo_id, self._max_torque)
+        self._eased = False
         self._bus.move(self.servo_id, target, self._duration(present, target))
         self._target = target
         logger.info("gripper: %d -> %d (opening %.2f)", present, target, opening)
         return target
+
+    def ease(self) -> None:
+        """Keep hold with less force, until the next move. Does nothing while limp.
+
+        Raises:
+            ServoError: The servo did not acknowledge.
+        """
+        self._ensure_open()
+        if self._engaged:
+            self._bus.set_torque_limit(self.servo_id, self._hold_torque)
+            self._eased = True
 
     def release(self) -> None:
         """Switch the torque off; the gripper goes limp and lets go of anything held.

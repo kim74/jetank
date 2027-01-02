@@ -35,6 +35,11 @@ _NEAR_ENOUGH: Final = frozenset(
 )
 
 
+#: Of ``approach.coast``, where the robot looks: an image width covers more floor there. With all
+#: of it, the robot crept up in 10 tiny steps (2027-01-02).
+_LOOK_COAST_SHARE: Final = 0.4
+
+
 class LineUpOutcome(str, Enum):
     """Whether the toy can be grasped from where the robot stands now."""
 
@@ -120,7 +125,13 @@ def looking_distance(settings: JetankSettings) -> JetankSettings:
     """``settings`` with an approach that stops where the robot looks how the toy lies."""
     approach = settings.approach.model_copy(
         # The whole toy is in view there, so the body alone decides where to stop.
-        update={"reach_aim": settings.reposition.look_aim, "stop_top": 0.2, "reach_extra": 0.2}
+        # Farther off, rolling on moves the toy less in the image than at the jaws.
+        update={
+            "reach_aim": settings.reposition.look_aim,
+            "stop_top": 0.2,
+            "reach_extra": 0.2,
+            "coast": settings.approach.coast * _LOOK_COAST_SHARE,
+        }
     )
     return settings.model_copy(update={"approach": approach})
 

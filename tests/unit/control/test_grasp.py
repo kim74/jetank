@@ -13,7 +13,7 @@ from jetank.domain.grasp import GraspOutcome
 from jetank.domain.perception import PerceptionFault, PerceptionSnapshot
 from jetank.domain.servo import ArmPose, GripperCalibration, JointCalibration, JointName
 from jetank.drivers.fake import FakeClock, FakeServo, FakeServoBus
-from jetank.errors import ServoError
+from jetank.errors import ServoError, ServoVoltageError
 
 GRIPPER = GripperCalibration(servo_id=4, open_position=955, closed_position=740, grip_overshoot=130)
 HOLDING_MARGIN = 80  # holding from 690 (grip position 610 + 80)
@@ -107,7 +107,7 @@ class Rig:
             jaws_stop_at=jaws_stop_at,
         )
         self.arm = ArmController(self.bus, JOINTS, 150.0)
-        self.gripper = GripperController(self.bus, GRIPPER, 0.8, 0.5)
+        self.gripper = GripperController(self.bus, GRIPPER, 0.8, 0.5, 0.35)
         self.camera = Camera(self.clock)
         self.sequence = GraspSequence(
             self.arm,
@@ -359,3 +359,60 @@ def test_a_servo_fault_while_rising_ends_the_attempt() -> None:
         rig.clock.advance(TICK_S)
     rig.bus.fail_with = ServoError("servo 2 reported fault 0x20")
     assert rig.sequence.step().outcome is GraspOutcome.FAILED
+
+
+def run_to(rig: Rig, phase: GraspPhase) -> None:
+    for _ in range(2000):
+        if rig.sequence.step().phase is phase:
+            return
+        rig.clock.advance(TICK_S)
+    raise AssertionError(f"never {phase}")
+
+
+def test_the_jaws_press_less_while_they_hold_and_fully_when_closing_again() -> None:
+    rig = Rig()
+    run_to(rig, GraspPhase.LIFTING)
+    assert rig.bus.servos[4].torque_limit == 0.35
+    rig.run()
+    rig.gripper.shut()
+    assert rig.bus.servos[4].torque_limit == 0.5
+
+
+def test_empty_jaws_are_not_eased() -> None:
+    rig = Rig(jaws_stop_at=655)
+    run_to(rig, GraspPhase.LIFTING)
+    assert rig.bus.servos[4].torque_limit == 0.5
+
+
+def test_too_little_voltage_while_holding_puts_the_toy_down_gently() -> None:
+    """2027-01-02: the arm went limp and dropped the cow."""
+    rig = Rig()
+    run_to(rig, GraspPhase.CHECKING)
+    rig.bus.fail_with = ServoVoltageError("servo 1: supply voltage 3.9 V")
+    eased = rig.bus.set_torque_limit
+
+    def relieve(servo_id: int, fraction: float) -> None:
+        rig.bus.fail_with = None  # less force, less load on the supply
+        eased(servo_id, fraction)
+
+    rig.bus.set_torque_limit = relieve  # type: ignore[method-assign]
+    assert rig.run() is GraspOutcome.FAILED
+    assert rig.phases == [
+        GraspPhase.CHECKING,
+        GraspPhase.EASING,
+        GraspPhase.PUTTING_DOWN,
+        GraspPhase.RELEASING,
+        GraspPhase.RETURNING,
+        GraspPhase.DONE,
+    ]
+    assert rig.shoulder() == 724  # back in the search pose
+    assert rig.jaws() == GRIPPER.open_position
+    assert "3.9 V" in rig.sequence.status.detail
+
+
+def test_voltage_that_stays_too_low_ends_the_attempt() -> None:
+    rig = Rig()
+    run_to(rig, GraspPhase.LIFTING)
+    rig.bus.fail_with = ServoVoltageError("servo 1: supply voltage 3.9 V")
+    assert rig.run() is GraspOutcome.FAILED
+    assert "3.9 V" in rig.sequence.status.detail

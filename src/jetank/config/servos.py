@@ -26,6 +26,8 @@ class ServosConfig(BaseModel):
         baud_rate: Bus speed; the JETANK servos ship at 1 Mbaud.
         response_timeout_s: How long to wait for one status reply.
         retries: Extra attempts after a missing or corrupt reply.
+        min_voltage_v: The servos themselves warn below 4.5 V but go on working; only below this
+            is it a fault. Holding a cow pulled the supply from 5.3 to 4.4 V (2027-01-02).
     """
 
     model_config = SECTION
@@ -35,6 +37,7 @@ class ServosConfig(BaseModel):
     baud_rate: int = Field(default=1_000_000, gt=0)
     response_timeout_s: float = Field(default=0.02, gt=0.0, le=1.0)
     retries: int = Field(default=2, ge=0, le=5)
+    min_voltage_v: float = Field(default=4.0, ge=3.5, le=8.0)
 
 
 class GripperConfig(BaseModel):
@@ -50,6 +53,8 @@ class GripperConfig(BaseModel):
         move_time_s: Time for a full open-to-closed stroke; shorter moves are scaled down.
         max_torque: Torque cap as a fraction of the servo's maximum, applied before torque
             is switched on. Bounds the squeeze on a held object and the stall current.
+        hold_torque: Torque cap once something is held. Keeping hold takes less than closing, and
+            the full cap together with a raised arm pulls the supply voltage down.
         grip_overshoot: Counts past ``closed_position`` that closing aims at, to take up the
             play in the jaw mechanics; see :class:`~jetank.domain.servo.GripperCalibration`.
         holding_margin: Counts short of the grip position, towards open, at which a closed
@@ -64,6 +69,7 @@ class GripperConfig(BaseModel):
     closed_position: int = Field(default=740, ge=0, le=MAX_POSITION)
     move_time_s: float = Field(default=0.8, ge=0.2, le=5.0)
     max_torque: float = Field(default=0.5, ge=0.1, le=1.0)
+    hold_torque: float = Field(default=0.35, ge=0.05, le=1.0)
     # Under power the jaws touch at ~670 and press only from ~655 (play); 610 squeezes at the cap.
     grip_overshoot: int = Field(default=130, ge=0, le=200)
     holding_margin: int = Field(default=80, ge=1, le=400)
@@ -71,6 +77,8 @@ class GripperConfig(BaseModel):
     @model_validator(mode="after")
     def _valid_calibration(self) -> GripperConfig:
         self.calibration  # noqa: B018 - raises if the limits are unusable
+        if self.hold_torque > self.max_torque:
+            raise ValueError("gripper.hold_torque must not exceed gripper.max_torque")
         return self
 
     @property

@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Final
 
-from jetank.errors import ConfigurationError, DriverClosedError, ServoError
+from jetank.errors import ConfigurationError, DriverClosedError, ServoError, ServoVoltageError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -45,6 +45,8 @@ MAX_MOVE_S: Final = 65.0
 _PARK_S: Final = 0.1
 #: Extra wait after a park move's nominal time before the joints are released.
 PARK_SETTLE_S: Final = 0.3
+#: Pause before the second try to go home after the supply voltage was too low.
+PARK_RETRY_S: Final = 0.5
 #: How many jog steps a jog target may lead the servo's present position.
 JOG_MAX_LEAD_STEPS: Final = 2
 
@@ -251,7 +253,8 @@ class ArmController:
         """Move every engaged joint home, wait for it, then close (torque off). Idempotent.
 
         Meant for shutdown: the arm comes to rest in its home pose instead of falling from
-        wherever it was held. Joints that are limp are not touched, so an arm nobody moved
+        wherever it was held. If the supply voltage is too low to move, it waits a moment and
+        tries once more. Joints that are limp are not touched, so an arm nobody moved
         does not move. The joints are released even if homing fails or the wait is
         interrupted (e.g. by a second Ctrl-C).
 
@@ -265,7 +268,13 @@ class ArmController:
             return
         try:
             if self._engaged:
-                sleep(self.rest() + PARK_SETTLE_S)
+                try:
+                    moving_s = self.rest()
+                except ServoVoltageError as exc:
+                    logger.warning("arm: %s, trying once more to go home", exc)
+                    sleep(PARK_RETRY_S)
+                    moving_s = self.rest()
+                sleep(moving_s + PARK_SETTLE_S)
         finally:
             self.close()
 

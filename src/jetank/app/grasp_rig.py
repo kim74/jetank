@@ -87,7 +87,9 @@ def open_grasping_rig(
     bus = build_servo_bus(settings.servos)
     stack.callback(bus.close)
     config = settings.gripper
-    gripper = GripperController(bus, config.calibration, config.move_time_s, config.max_torque)
+    gripper = GripperController(
+        bus, config.calibration, config.move_time_s, config.max_torque, config.hold_torque
+    )
     stack.callback(gripper.close)
     arm = ArmController(bus, settings.arm.joints, settings.arm.speed_cps)
     stack.callback(arm.park, time.sleep)

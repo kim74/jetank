@@ -8,12 +8,13 @@ from jetank.control.arm import (
     JOG_MAX_LEAD_STEPS,
     MAX_MOVE_S,
     MIN_MOVE_S,
+    PARK_RETRY_S,
     PARK_SETTLE_S,
     ArmController,
 )
 from jetank.domain.servo import ArmPose, JointCalibration, JointName, ServoState
 from jetank.drivers.fake import FakeServo, FakeServoBus
-from jetank.errors import ConfigurationError, DriverClosedError, ServoError
+from jetank.errors import ConfigurationError, DriverClosedError, ServoError, ServoVoltageError
 
 JOINTS = {
     JointName.SHOULDER: JointCalibration(
@@ -261,6 +262,21 @@ def test_park_homes_the_engaged_joints_waits_then_goes_limp(
     assert bus.moves[-1].torque_enabled  # moved home while still holding
     assert sleep.calls == [pytest.approx((870 - 500) / SPEED_CPS + PARK_SETTLE_S)]
     assert bus.torque_log[torque_before:] == [(2, False)]
+    assert not arm.engaged
+
+
+def test_park_tries_again_after_too_little_voltage(arm: ArmController, bus: FakeServoBus) -> None:
+    arm.move(JointName.SHOULDER, 500)
+    bus.fail_with = ServoVoltageError("servo 2: supply voltage 3.9 V")
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        bus.fail_with = None  # the voltage has recovered
+
+    arm.park(sleep)
+    assert waits[0] == PARK_RETRY_S
+    assert bus.moves[-1].position == 870
     assert not arm.engaged
 
 

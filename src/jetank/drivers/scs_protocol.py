@@ -43,6 +43,9 @@ LIVE_BLOCK_LENGTH: Final = MOVING - PRESENT_POSITION + 1
 TORQUE_FULL_SCALE: Final = 1000
 _LOAD_DIRECTION_BIT: Final = 0x400
 
+#: Fault bit of a status reply: the supply voltage is outside the servo's own limits.
+VOLTAGE_FAULT: Final = 0x01
+
 #: Bytes in a status reply besides its parameters.
 STATUS_OVERHEAD: Final = 6
 

@@ -50,6 +50,7 @@ gripper:                  # by hand 2026-10-31: jaws touching ~730, fully open ~
   closed_position: 740
   move_time_s: 0.8        # full stroke; shorter moves take proportionally less
   max_torque: 0.5         # torque cap (fraction of max) applied before torque is switched on
+  hold_torque: 0.35       # ...once something is held: less load on the supply while lifting
   grip_overshoot: 130     # closing aims 130 past closed (610): jaw play, they press only from ~655
   holding_margin: 80      # closed but stopped >= 80 short of 610 (>= 690) counts as holding a toy
                           # 2026-11-21: good grips on thin legs stop at 650-661, like empty jaws

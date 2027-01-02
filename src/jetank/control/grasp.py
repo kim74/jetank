@@ -32,7 +32,7 @@ from pydantic import BaseModel, ConfigDict
 
 from jetank.domain.grasp import GraspOutcome, JawReading, judge_grasp, pose_for_jaws, toy_at_spot
 from jetank.domain.servo import ArmPose
-from jetank.errors import ServoError
+from jetank.errors import ServoError, ServoVoltageError
 
 if TYPE_CHECKING:
     from jetank.config.grasp import GraspConfig
@@ -57,6 +57,8 @@ class GraspPhase(str, Enum):
     LIFTING = "lifting"
     CHECKING = "checking"
     """Looking at the spot where the toy lay."""
+    EASING = "easing"
+    """The supply voltage is too low: holding with less force before putting the toy down."""
     PUTTING_DOWN = "putting_down"
     RELEASING = "releasing"
     RETURNING = "returning"
@@ -163,6 +165,8 @@ class GraspSequence:
             if now < self._wait_until_s:
                 return self._status
             return self._advance(now)
+        except ServoVoltageError as exc:
+            return self._too_little_power(now, str(exc))
         except ServoError as exc:
             return self._finish(GraspOutcome.FAILED, str(exc))
 
@@ -188,7 +192,10 @@ class GraspSequence:
             self._gripper.shut()
             return self._enter(GraspPhase.CLOSING, now + self._config.close_s)
         if phase is GraspPhase.CLOSING:
-            self._status = self._status.model_copy(update={"closed_jaws": self._read_jaws()})
+            jaws = self._read_jaws()
+            self._status = self._status.model_copy(update={"closed_jaws": jaws})
+            if jaws.holding:
+                self._gripper.ease()
             moving_s = self._arm.move_pose(self._poses.carry)
             wait_s = moving_s + settle_s + self._config.lift_hold_s
             return self._enter(GraspPhase.LIFTING, now + wait_s)
@@ -198,12 +205,29 @@ class GraspSequence:
             return self._enter(GraspPhase.CHECKING, now)
         if phase is GraspPhase.CHECKING:
             return self._check(now)
+        if phase is GraspPhase.EASING:
+            moving_s = self._arm.move_pose(self._put_down_pose())
+            return self._enter(GraspPhase.PUTTING_DOWN, now + moving_s + settle_s)
         if phase is GraspPhase.PUTTING_DOWN:
             self._gripper.open()
             return self._enter(GraspPhase.RELEASING, now + self._config.open_s)
         if phase is GraspPhase.RELEASING:
             return self._return_to_search(now)
-        return self._finish(self._verdict, "")  # RETURNING: back in the search pose
+        # RETURNING: back in the search pose
+        return self._finish(self._verdict, self._status.detail)
+
+    def _too_little_power(self, now: float, detail: str) -> GraspStatus:
+        """Put a lifted toy down gently; going limp at once would drop it and the arm."""
+        if self._status.phase not in {GraspPhase.LIFTING, GraspPhase.CHECKING}:
+            return self._finish(GraspOutcome.FAILED, detail)
+        logger.warning("grasp: %s, putting the toy down", detail)
+        try:
+            self._gripper.ease()
+        except ServoError as exc:
+            return self._finish(GraspOutcome.FAILED, str(exc))
+        self._verdict = GraspOutcome.FAILED
+        self._status = self._status.model_copy(update={"detail": detail})
+        return self._enter(GraspPhase.EASING, now + self._config.settle_s)
 
     def _check(self, now: float) -> GraspStatus:
         """Vote over fresh frames whether the toy is still on the floor, then act on it."""

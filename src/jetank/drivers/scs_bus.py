@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final
 
 from jetank.domain.servo import MAX_POSITION, ServoState
 from jetank.drivers import scs_protocol as scs
-from jetank.errors import DriverClosedError, HardwareError, ServoError
+from jetank.errors import DriverClosedError, HardwareError, ServoError, ServoVoltageError
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 MAX_DURATION_S: Final = 0xFFFF / 1000
 
 
+#: Above this the supply is wrong, whatever the servo's own limit is.
+_MAX_VOLTAGE_V: Final = 8.5
+
+
 class ScsServoBus:
     """:class:`~jetank.interfaces.ServoBus` speaking the SCS protocol.
 
@@ -40,9 +44,10 @@ class ScsServoBus:
         retries: Extra attempts after a missing or corrupt reply.
     """
 
-    def __init__(self, port: SerialPort, retries: int = 2) -> None:
+    def __init__(self, port: SerialPort, retries: int = 2, min_voltage_v: float = 4.0) -> None:
         self._port = port
         self._retries = retries
+        self._min_voltage_v = min_voltage_v
         self._torque_on: set[int] = set()
         self._closed = False
 
@@ -60,7 +65,7 @@ class ScsServoBus:
         except (OSError, serial.SerialException) as exc:
             raise HardwareError(f"cannot open servo bus {config.port}: {exc}") from exc
         logger.info("servo bus %s opened at %d baud", config.port, config.baud_rate)
-        return cls(port, config.retries)
+        return cls(port, config.retries, config.min_voltage_v)
 
     def __enter__(self) -> ScsServoBus:
         return self
@@ -159,8 +164,17 @@ class ScsServoBus:
 
     def _write(self, servo_id: int, register: int, data: bytes) -> None:
         reply = self._transact(scs.write_packet(servo_id, register, data), servo_id, 0)
-        if reply.error:
+        if reply.error & ~scs.VOLTAGE_FAULT:
             raise ServoError(f"servo {servo_id} reported fault 0x{reply.error:02X}")
+        if reply.error:
+            self._check_voltage(servo_id)
+
+    def _check_voltage(self, servo_id: int) -> None:
+        """Judge the servo's voltage warning by our own limit: it still carries out commands."""
+        voltage_v = self._read(servo_id, scs.PRESENT_VOLTAGE, 1).params[0] / 10
+        if not self._min_voltage_v <= voltage_v <= _MAX_VOLTAGE_V:
+            raise ServoVoltageError(f"servo {servo_id}: supply voltage {voltage_v:.1f} V")
+        logger.warning("servo %d: supply voltage low (%.1f V)", servo_id, voltage_v)
 
     def _transact(self, packet: bytes, servo_id: int, reply_params: int) -> scs.StatusPacket:
         if self._closed:
